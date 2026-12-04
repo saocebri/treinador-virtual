@@ -1,8 +1,6 @@
-import numpy as np
 import os
+import numpy as np
 import pandas as pd
-import plotly.express as px
-import plotly.graph_objects as go
 import psycopg
 import streamlit as st
 
@@ -17,39 +15,56 @@ st.markdown(
     """
     <style>
         .block-container {
-            padding-top: 1.1rem;
+            padding-top: 1.0rem;
             padding-bottom: 2rem;
             max-width: 1360px;
         }
         h1 {
-            font-size: 1.5rem !important;
-            margin-bottom: 0.1rem !important;
+            font-size: 1.48rem !important;
+            margin-bottom: 0.05rem !important;
         }
         h2 {
-            font-size: 1.1rem !important;
-            margin-top: 0.35rem !important;
+            font-size: 1.08rem !important;
+            margin-top: 0.45rem !important;
             margin-bottom: 0.35rem !important;
         }
         h3 {
-            font-size: 0.96rem !important;
+            font-size: 0.95rem !important;
             margin-top: 0.25rem !important;
             margin-bottom: 0.25rem !important;
         }
         [data-testid="stMetricValue"] {
-            font-size: 1.28rem !important;
+            font-size: 1.25rem !important;
             font-weight: 600 !important;
         }
         [data-testid="stMetricLabel"] {
             font-size: 0.76rem !important;
         }
         [data-testid="stMetricDelta"] {
-            font-size: 0.73rem !important;
+            font-size: 0.72rem !important;
         }
         div[data-testid="stMetric"] {
             background-color: rgba(128, 128, 128, 0.06);
             border: 1px solid rgba(128, 128, 128, 0.16);
             padding: 0.5rem 0.7rem;
             border-radius: 0.5rem;
+        }
+        .info-card {
+            background-color: rgba(128, 128, 128, 0.05);
+            border: 1px solid rgba(128, 128, 128, 0.16);
+            border-radius: 0.55rem;
+            padding: 0.7rem 0.85rem;
+            margin-bottom: 0.65rem;
+        }
+        .info-card-title {
+            font-size: 0.92rem;
+            font-weight: 700;
+            margin-bottom: 0.4rem;
+        }
+        .info-card-sub {
+            font-size: 0.78rem;
+            opacity: 0.8;
+            margin-top: 0.25rem;
         }
         .stTabs [data-baseweb="tab"] {
             font-size: 0.86rem;
@@ -175,16 +190,6 @@ def compute_load_series(df_all: pd.DataFrame) -> pd.DataFrame:
     )
 
 
-def style_fig(fig, height: int = 290):
-    fig.update_layout(
-        height=height,
-        margin=dict(l=10, r=10, t=30, b=10),
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0, title=""),
-        font=dict(size=11),
-    )
-    return fig
-
-
 def fmt_delta(curr: float, prev: float, suffix: str = "", dec: int = 1) -> str | None:
     if prev is None or pd.isna(prev) or prev == 0 or pd.isna(curr):
         return None
@@ -194,11 +199,17 @@ def fmt_delta(curr: float, prev: float, suffix: str = "", dec: int = 1) -> str |
     return f"{sinal}{diff:,.{dec}f}{suffix} ({sinal}{pct:.0f}% vs ant.)"
 
 
+def fmt_val(val: float, suffix: str = "", dec: int = 0, fallback: str = "—") -> str:
+    if val is None or pd.isna(val):
+        return fallback
+    return f"{val:,.{dec}f}{suffix}"
+
+
 # Cabeçalho enxuto
 col_h1, col_h2 = st.columns([5, 1])
 with col_h1:
     st.title("🚴 Treinador Virtual")
-    st.caption("Painel de treinos · Neon PostgreSQL + Strava")
+    st.caption("Painel em cards · Neon PostgreSQL + Strava")
 with col_h2:
     st.write("")
     if st.button("↻ Atualizar", use_container_width=True):
@@ -224,7 +235,7 @@ periodo_map = {
 }
 
 with f1:
-    periodo_label = st.selectbox("Período", list(periodo_map.keys()), index=2)
+    periodo_label = st.selectbox("Período", list(periodo_map.keys()), index=1)
 
 modalidades_all = sorted(df["modalidade"].dropna().unique().tolist())
 with f2:
@@ -262,7 +273,6 @@ if busca_nome.strip():
         df_filt["nome_atividade"].fillna("").str.lower().str.contains(termo, regex=False)
     ]
 
-# Abas principais
 tab_dash, tab_evol, tab_perf, tab_query = st.tabs(
     [
         "📊 Dashboard",
@@ -273,7 +283,7 @@ tab_dash, tab_evol, tab_perf, tab_query = st.tabs(
 )
 
 # ==============================================================================
-# ABA 1: DASHBOARD
+# ABA 1: DASHBOARD (Cards principais + Cards por modalidade + Últimas sessões)
 # ==============================================================================
 with tab_dash:
     k1, k2, k3, k4, k5, k6 = st.columns(6)
@@ -294,54 +304,43 @@ with tab_dash:
     pot_ant = float(df_prev["potencia_media_w"].mean()) if (not df_prev.empty and df_prev["potencia_media_w"].notna().any()) else np.nan
 
     fc_atual = float(df_filt["fc_media"].mean()) if df_filt["fc_media"].notna().any() else np.nan
+    fc_ant = float(df_prev["fc_media"].mean()) if (not df_prev.empty and df_prev["fc_media"].notna().any()) else np.nan
 
     k1.metric("Distância", f"{dist_atual:,.1f} km", fmt_delta(dist_atual, dist_ant, " km", 1))
     k2.metric("Tempo", f"{tempo_atual:,.1f} h", fmt_delta(tempo_atual, tempo_ant, " h", 1))
     k3.metric("Altimetria", f"{elev_atual:,.0f} m", fmt_delta(elev_atual, elev_ant, " m", 0))
     k4.metric("Sessões", f"{sess_atual}", fmt_delta(sess_atual, sess_ant, "", 0))
-    k5.metric("Potência Méd.", f"{pot_atual:.0f} W" if pd.notna(pot_atual) else "—", fmt_delta(pot_atual, pot_ant, " W", 0))
-    k6.metric("FC Média", f"{fc_atual:.0f} bpm" if pd.notna(fc_atual) else "—")
+    k5.metric("Potência Méd.", fmt_val(pot_atual, " W", 0), fmt_delta(pot_atual, pot_ant, " W", 0))
+    k6.metric("FC Média", fmt_val(fc_atual, " bpm", 0), fmt_delta(fc_atual, fc_ant, " bpm", 0))
 
-    st.write("")
-    c_left, c_right = st.columns([1.4, 1.0])
-
-    with c_left:
-        st.subheader("Volume semanal por modalidade (km)")
-        if not df_filt.empty:
-            sem_df = (
-                df_filt.groupby(["semana", "modalidade"], as_index=False)["distancia_km"]
-                .sum()
-                .sort_values("semana")
+    st.subheader("Resumo por modalidade")
+    if not df_filt.empty:
+        mod_res = (
+            df_filt.groupby("modalidade", as_index=False)
+            .agg(
+                sessoes=("id_externo", "count"),
+                km=("distancia_km", "sum"),
+                horas=("duracao_h", "sum"),
+                elev=("elevacao_m", "sum"),
             )
-            fig_d1 = px.bar(
-                sem_df,
-                x="semana",
-                y="distancia_km",
-                color="modalidade",
-                labels={"semana": "Semana", "distancia_km": "km", "modalidade": ""},
-            )
-            st.plotly_chart(style_fig(fig_d1, height=270), use_container_width=True)
-        else:
-            st.info("Sem registros no filtro selecionado.")
-
-    with c_right:
-        st.subheader("Distribuição por modalidade (tempo em h)")
-        if not df_filt.empty:
-            mod_df = (
-                df_filt.groupby("modalidade", as_index=False)
-                .agg(horas=("duracao_h", "sum"), km=("distancia_km", "sum"), treinos=("id_externo", "count"))
-                .sort_values("horas", ascending=False)
-            )
-            fig_d2 = px.pie(
-                mod_df,
-                values="horas",
-                names="modalidade",
-                hole=0.45,
-            )
-            fig_d2.update_traces(textposition="inside", textinfo="percent+label")
-            st.plotly_chart(style_fig(fig_d2, height=270), use_container_width=True)
-        else:
-            st.info("Sem dados para exibir.")
+            .sort_values("horas", ascending=False)
+        )
+        cols_mod = st.columns(min(4, max(1, len(mod_res))))
+        for idx, row in mod_res.iterrows():
+            col_target = cols_mod[idx % len(cols_mod)]
+            with col_target:
+                st.markdown(
+                    f"""
+                    <div class="info-card">
+                        <div class="info-card-title">{row['modalidade']}</div>
+                        <div><strong>{row['km']:,.1f} km</strong> · <strong>{row['horas']:,.1f} h</strong></div>
+                        <div class="info-card-sub">{int(row['sessoes'])} sessões · {row['elev']:,.0f} m elevação</div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+    else:
+        st.info("Nenhuma sessão encontrada no filtro atual.")
 
     st.subheader("Últimas sessões")
     if not df_filt.empty:
@@ -373,77 +372,80 @@ with tab_dash:
         ultimas["Dist. (km)"] = ultimas["Dist. (km)"].round(1)
         ultimas["Tempo (h)"] = ultimas["Tempo (h)"].round(2)
         ultimas["Elev. (m)"] = ultimas["Elev. (m)"].round(0)
-        st.dataframe(ultimas, use_container_width=True, hide_index=True, height=260)
+        st.dataframe(ultimas, use_container_width=True, hide_index=True, height=270)
 
 
 # ==============================================================================
-# ABA 2: EVOLUÇÃO & CARGA
+# ABA 2: EVOLUÇÃO & CARGA (Cards de evolução + Carga CTL/ATL/TSB + Semanas)
 # ==============================================================================
 with tab_evol:
-    e1, e2 = st.columns(2)
+    st.subheader("Evolução vs. período anterior")
+    ev1, ev2, ev3, ev4 = st.columns(4)
 
-    with e1:
-        st.subheader("Horas de treino por semana")
-        if not df_filt.empty:
-            h_sem = (
-                df_filt.groupby(["semana", "modalidade"], as_index=False)["duracao_h"]
-                .sum()
-                .sort_values("semana")
-            )
-            fig_e1 = px.bar(
-                h_sem,
-                x="semana",
-                y="duracao_h",
-                color="modalidade",
-                labels={"semana": "Semana", "duracao_h": "Horas", "modalidade": ""},
-            )
-            st.plotly_chart(style_fig(fig_e1, height=270), use_container_width=True)
+    carga_atual = float(df_filt["carga_efetiva"].sum())
+    carga_ant = float(df_prev["carga_efetiva"].sum()) if not df_prev.empty else np.nan
 
-    with e2:
-        st.subheader("Ganho de elevação por semana (m)")
-        if not df_filt.empty:
-            el_sem = (
-                df_filt.groupby("semana", as_index=False)["elevacao_m"]
-                .sum()
-                .sort_values("semana")
-            )
-            fig_e2 = px.area(
-                el_sem,
-                x="semana",
-                y="elevacao_m",
-                markers=True,
-                labels={"semana": "Semana", "elevacao_m": "Elevação (m)"},
-            )
-            st.plotly_chart(style_fig(fig_e2, height=270), use_container_width=True)
+    ev1.metric("Distância (km)", f"{dist_atual:,.1f} km", fmt_delta(dist_atual, dist_ant, " km", 1))
+    ev2.metric("Tempo (h)", f"{tempo_atual:,.1f} h", fmt_delta(tempo_atual, tempo_ant, " h", 1))
+    ev3.metric("Elevação (m)", f"{elev_atual:,.0f} m", fmt_delta(elev_atual, elev_ant, " m", 0))
+    ev4.metric("Carga Acumulada", f"{carga_atual:,.0f}", fmt_delta(carga_atual, carga_ant, "", 0))
 
-    st.subheader("Carga Crônica (CTL), Carga Aguda (ATL) e Equilíbrio (TSB)")
-    st.caption("CTL = tendência ~42 dias · ATL = fadiga recente ~7 dias · TSB positivo indica maior prontidão/frescor.")
+    st.subheader("Estado de carga e recuperação")
     load_df = compute_load_series(df_base_mod)
     if not load_df.empty:
-        if dias is not None:
-            load_view = load_df[load_df["data"] >= (hoje_sp - pd.Timedelta(days=max(dias, 60)))]
-        else:
-            load_view = load_df
+        ult_carga = load_df.iloc[-1]
+        ctl_val = float(ult_carga["ctl"])
+        atl_val = float(ult_carga["atl"])
+        tsb_val = float(ult_carga["tsb"])
 
-        fig_load = go.Figure()
-        fig_load.add_trace(
-            go.Scatter(x=load_view["data"], y=load_view["ctl"], name="CTL (Base/Crônica)", mode="lines")
+        if tsb_val > 5:
+            status_tsb = "Prontidão / Frescor"
+        elif tsb_val >= -15:
+            status_tsb = "Carga produtiva"
+        else:
+            status_tsb = "Fadiga elevada"
+
+        c_l1, c_l2, c_l3, c_l4 = st.columns(4)
+        c_l1.metric("CTL (Base ~42d)", f"{ctl_val:.1f}", "Tendência de longo prazo")
+        c_l2.metric("ATL (Aguda ~7d)", f"{atl_val:.1f}", "Fadiga dos últimos dias")
+        c_l3.metric("TSB (Equilíbrio)", f"{tsb_val:+.1f}", status_tsb)
+        c_l4.metric("Carga do último dia", f"{float(ult_carga['carga_dia']):.0f}", f"Data: {ult_carga['data']}")
+
+    st.subheader("Últimas semanas (cards)")
+    if not df_filt.empty:
+        sem_res = (
+            df_filt.groupby("semana", as_index=False)
+            .agg(
+                sessoes=("id_externo", "count"),
+                km=("distancia_km", "sum"),
+                horas=("duracao_h", "sum"),
+                elev=("elevacao_m", "sum"),
+                carga=("carga_efetiva", "sum"),
+            )
+            .sort_values("semana", ascending=False)
+            .head(8)
         )
-        fig_load.add_trace(
-            go.Scatter(x=load_view["data"], y=load_view["atl"], name="ATL (Fadiga/Aguda)", mode="lines")
-        )
-        fig_load.add_trace(
-            go.Bar(x=load_view["data"], y=load_view["tsb"], name="TSB (Equilíbrio)", opacity=0.35)
-        )
-        st.plotly_chart(style_fig(fig_load, height=300), use_container_width=True)
+        cols_sem = st.columns(4)
+        for idx, row in sem_res.iterrows():
+            with cols_sem[idx % 4]:
+                st.markdown(
+                    f"""
+                    <div class="info-card">
+                        <div class="info-card-title">Semana de {row['semana']}</div>
+                        <div><strong>{row['km']:,.1f} km</strong> · <strong>{row['horas']:,.1f} h</strong></div>
+                        <div class="info-card-sub">{int(row['sessoes'])} treinos · {row['elev']:,.0f} m · Carga {row['carga']:,.0f}</div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
 
 
 # ==============================================================================
-# ABA 3: POTÊNCIA, FC & EFICIÊNCIA (Cards de evolução + Barras verticais + Linha)
+# ABA 3: POTÊNCIA, FC & EFICIÊNCIA (Cards gerais + Cadência Méd/Mín/Máx + Modalidades)
 # ==============================================================================
 with tab_perf:
-    # Cards superiores com evolução vs período anterior e Min / Avg / Max de cadência
-    c1, c2, c3, c4, c5 = st.columns(5)
+    st.subheader("Indicadores gerais e evolução")
+    p1, p2, p3, p4, p5 = st.columns(5)
 
     pot_med_curr = df_filt["potencia_media_w"].mean()
     pot_med_prev = df_prev["potencia_media_w"].mean() if not df_prev.empty else np.nan
@@ -460,108 +462,26 @@ with tab_perf:
     cad_valid = df_filt["cadencia_media_rpm"].dropna()
     cad_prev_valid = df_prev["cadencia_media_rpm"].dropna() if not df_prev.empty else pd.Series(dtype=float)
 
-    c1.metric(
-        "Potência Média",
-        f"{pot_med_curr:.0f} W" if pd.notna(pot_med_curr) else "—",
-        fmt_delta(pot_med_curr, pot_med_prev, " W", 0),
-    )
-    c2.metric(
-        "Potência NP Média",
-        f"{pot_np_curr:.0f} W" if pd.notna(pot_np_curr) else "—",
-        fmt_delta(pot_np_curr, pot_np_prev, " W", 0),
-    )
-    c3.metric(
-        "Eficiência (W/bpm)",
-        f"{ef_curr:.2f}" if pd.notna(ef_curr) else "—",
-        fmt_delta(ef_curr, ef_prev, "", 2),
-    )
-    c4.metric(
-        "FC Média",
-        f"{fc_med_curr:.0f} bpm" if pd.notna(fc_med_curr) else "—",
-        fmt_delta(fc_med_curr, fc_med_prev, " bpm", 0),
-    )
+    p1.metric("Potência Média", fmt_val(pot_med_curr, " W", 0), fmt_delta(pot_med_curr, pot_med_prev, " W", 0))
+    p2.metric("Potência NP Média", fmt_val(pot_np_curr, " W", 0), fmt_delta(pot_np_curr, pot_np_prev, " W", 0))
+    p3.metric("Eficiência (W/bpm)", fmt_val(ef_curr, "", 2), fmt_delta(ef_curr, ef_prev, "", 2))
+    p4.metric("FC Média", fmt_val(fc_med_curr, " bpm", 0), fmt_delta(fc_med_curr, fc_med_prev, " bpm", 0))
+
     if not cad_valid.empty:
-        cad_avg = cad_valid.mean()
-        cad_min = cad_valid.min()
-        cad_max = cad_valid.max()
-        cad_prev_avg = cad_prev_valid.mean() if not cad_prev_valid.empty else np.nan
-        delta_cad = fmt_delta(cad_avg, cad_prev_avg, " rpm", 0)
-        sub_cad = f"Mín {cad_min:.0f} · Máx {cad_max:.0f} rpm"
-        c5.metric(
-            "Cadência (Méd / Mín / Máx)",
+        cad_avg = float(cad_valid.mean())
+        cad_min = float(cad_valid.min())
+        cad_max = float(cad_valid.max())
+        cad_prev_avg = float(cad_prev_valid.mean()) if not cad_prev_valid.empty else np.nan
+        p5.metric(
+            "Cadência Média",
             f"{cad_avg:.0f} rpm",
-            delta_cad if delta_cad else sub_cad,
+            fmt_delta(cad_avg, cad_prev_avg, " rpm", 0) or f"Mín {cad_min:.0f} · Máx {cad_max:.0f} rpm",
         )
-        if delta_cad:
-            c5.caption(sub_cad)
+        p5.caption(f"Mín: {cad_min:.0f} rpm | Méd: {cad_avg:.0f} rpm | Máx: {cad_max:.0f} rpm")
     else:
-        c5.metric("Cadência (Méd / Mín / Máx)", "—")
+        p5.metric("Cadência Média", "—")
 
-    st.write("")
-    p1, p2 = st.columns(2)
-
-    # Gráfico 1: Barras verticais separadas por tipo de modalidade
-    with p1:
-        st.subheader("Potência por tipo de treino (W)")
-        df_pot_mod = (
-            df_filt.groupby("modalidade", as_index=False)
-            .agg(
-                pot_media=("potencia_media_w", "mean"),
-                pot_np=("potencia_np_w", "mean"),
-                fc_media=("fc_media", "mean"),
-                sessoes=("id_externo", "count"),
-            )
-            .dropna(subset=["pot_media"])
-            .sort_values("pot_media", ascending=False)
-        )
-        if not df_pot_mod.empty:
-            df_bar_melt = df_pot_mod.melt(
-                id_vars=["modalidade"],
-                value_vars=["pot_media", "pot_np"],
-                var_name="metrica",
-                value_name="watts",
-            ).dropna(subset=["watts"])
-            df_bar_melt["metrica"] = df_bar_melt["metrica"].map(
-                {"pot_media": "Potência Média (W)", "pot_np": "Potência NP (W)"}
-            )
-            df_bar_melt["watts"] = df_bar_melt["watts"].round(0)
-
-            fig_p1 = px.bar(
-                df_bar_melt,
-                x="modalidade",
-                y="watts",
-                color="metrica",
-                barmode="group",
-                text="watts",
-                labels={"modalidade": "Modalidade", "watts": "Watts (W)", "metrica": ""},
-            )
-            fig_p1.update_traces(textposition="outside")
-            fig_p1.update_yaxes(range=[0, df_bar_melt["watts"].max() * 1.18])
-            st.plotly_chart(style_fig(fig_p1, height=310), use_container_width=True)
-        else:
-            st.info("Sem sessões com potência registrada no período.")
-
-    # Gráfico 2: Linha de evolução temporal (Eficiência W/bpm ou Potência Média)
-    with p2:
-        st.subheader("Evolução da Eficiência (W/bpm) por data")
-        df_ef = df_filt.dropna(subset=["eficiencia_w_bpm"]).sort_values("data_hora_sp").copy()
-        if not df_ef.empty:
-            fig_p2 = px.line(
-                df_ef,
-                x="data_hora_sp",
-                y="eficiencia_w_bpm",
-                color="modalidade",
-                markers=True,
-                hover_data=["nome_atividade", "potencia_media_w", "fc_media"],
-                labels={"data_hora_sp": "Data", "eficiencia_w_bpm": "Eficiência (W/bpm)", "modalidade": ""},
-            )
-            fig_p2.update_traces(line=dict(width=2.2), marker=dict(size=7))
-            st.plotly_chart(style_fig(fig_p2, height=310), use_container_width=True)
-        else:
-            st.info("Sem sessões com potência e FC médias para calcular W/bpm.")
-
-    # Resumo por modalidade (Cadência Mín / Média / Máx + FC e Potência)
-    st.subheader("Resumo de performance e cadência por modalidade")
+    st.subheader("Performance e cadência por modalidade (cards)")
     resumo_mod = (
         df_filt.groupby("modalidade", as_index=False)
         .agg(
@@ -576,24 +496,29 @@ with tab_perf:
         )
         .sort_values("sessoes", ascending=False)
     )
+
     if not resumo_mod.empty:
-        resumo_mod = resumo_mod.rename(
-            columns={
-                "modalidade": "Modalidade",
-                "sessoes": "Sessões",
-                "pot_media": "Pot. Méd (W)",
-                "pot_max": "Pot. Máx (W)",
-                "fc_media": "FC Méd (bpm)",
-                "ef_media": "W/bpm",
-                "cad_min": "Cad. Mín (rpm)",
-                "cad_media": "Cad. Méd (rpm)",
-                "cad_max": "Cad. Máx (rpm)",
-            }
-        )
-        for col_r in ["Pot. Méd (W)", "Pot. Máx (W)", "FC Méd (bpm)", "Cad. Mín (rpm)", "Cad. Méd (rpm)", "Cad. Máx (rpm)"]:
-            resumo_mod[col_r] = resumo_mod[col_r].round(0)
-        resumo_mod["W/bpm"] = resumo_mod["W/bpm"].round(2)
-        st.dataframe(resumo_mod, use_container_width=True, hide_index=True)
+        cols_pm = st.columns(min(3, max(1, len(resumo_mod))))
+        for idx, r in resumo_mod.iterrows():
+            with cols_pm[idx % len(cols_pm)]:
+                cad_txt = (
+                    f"Mín {r['cad_min']:.0f} · Méd {r['cad_media']:.0f} · Máx {r['cad_max']:.0f} rpm"
+                    if pd.notna(r["cad_media"])
+                    else "Sem cadência"
+                )
+                st.markdown(
+                    f"""
+                    <div class="info-card">
+                        <div class="info-card-title">{r['modalidade']} ({int(r['sessoes'])} sessões)</div>
+                        <div>Pot. Méd: <strong>{fmt_val(r['pot_media'], ' W', 0)}</strong> · Máx: <strong>{fmt_val(r['pot_max'], ' W', 0)}</strong></div>
+                        <div>FC Méd: <strong>{fmt_val(r['fc_media'], ' bpm', 0)}</strong> · Eficiência: <strong>{fmt_val(r['ef_media'], '', 2)}</strong> W/bpm</div>
+                        <div class="info-card-sub">Cadência: {cad_txt}</div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+    else:
+        st.info("Sem dados de performance no filtro atual.")
 
 
 # ==============================================================================
@@ -602,10 +527,10 @@ with tab_perf:
 with tab_query:
     q1, q2, q3 = st.columns([2, 2, 2])
     max_km_val = float(df_filt["distancia_km"].max()) if not df_filt.empty else 100.0
-    max_km_lim = max(10.0, np.ceil(max_km_val))
+    max_km_lim = max(10.0, float(np.ceil(max_km_val)))
 
     with q1:
-        min_km = st.number_input("Distância mínima (km)", min_value=0.0, max_value=float(max_km_lim), value=0.0, step=5.0)
+        min_km = st.number_input("Distância mínima (km)", min_value=0.0, max_value=max_km_lim, value=0.0, step=5.0)
     with q2:
         somente_potencia = st.checkbox("Apenas sessões com potência (W)", value=False)
     with q3:
