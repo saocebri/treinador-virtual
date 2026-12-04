@@ -13,49 +13,48 @@ st.set_page_config(
     initial_sidebar_state="collapsed",
 )
 
-# CSS para deixar métricas, títulos e espaçamentos mais compactos e legíveis
 st.markdown(
     """
     <style>
         .block-container {
-            padding-top: 1.2rem;
+            padding-top: 1.1rem;
             padding-bottom: 2rem;
             max-width: 1360px;
         }
         h1 {
-            font-size: 1.55rem !important;
-            margin-bottom: 0.15rem !important;
+            font-size: 1.5rem !important;
+            margin-bottom: 0.1rem !important;
         }
         h2 {
-            font-size: 1.15rem !important;
-            margin-top: 0.4rem !important;
-            margin-bottom: 0.4rem !important;
+            font-size: 1.1rem !important;
+            margin-top: 0.35rem !important;
+            margin-bottom: 0.35rem !important;
         }
         h3 {
-            font-size: 1.0rem !important;
+            font-size: 0.96rem !important;
             margin-top: 0.25rem !important;
-            margin-bottom: 0.3rem !important;
+            margin-bottom: 0.25rem !important;
         }
         [data-testid="stMetricValue"] {
-            font-size: 1.35rem !important;
+            font-size: 1.28rem !important;
             font-weight: 600 !important;
         }
         [data-testid="stMetricLabel"] {
-            font-size: 0.78rem !important;
+            font-size: 0.76rem !important;
         }
         [data-testid="stMetricDelta"] {
-            font-size: 0.75rem !important;
+            font-size: 0.73rem !important;
         }
         div[data-testid="stMetric"] {
             background-color: rgba(128, 128, 128, 0.06);
             border: 1px solid rgba(128, 128, 128, 0.16);
-            padding: 0.55rem 0.75rem;
+            padding: 0.5rem 0.7rem;
             border-radius: 0.5rem;
         }
         .stTabs [data-baseweb="tab"] {
-            font-size: 0.88rem;
-            padding-top: 0.4rem;
-            padding-bottom: 0.4rem;
+            font-size: 0.86rem;
+            padding-top: 0.35rem;
+            padding-bottom: 0.35rem;
         }
     </style>
     """,
@@ -142,14 +141,11 @@ def load_sessions(database_url: str) -> pd.DataFrame:
         np.nan,
     )
 
-    # Carga efetiva: usa carga_treino quando disponível; caso contrário, aproxima por duração (h) * 50
     df["carga_efetiva"] = df["carga_treino"].fillna((df["duracao_h"] * 50.0).round(1))
-
     return df.sort_values("data_hora_sp", ascending=False).reset_index(drop=True)
 
 
 def compute_load_series(df_all: pd.DataFrame) -> pd.DataFrame:
-    """Calcula CTL (crônica ~42d), ATL (aguda ~7d) e TSB (equilíbrio) em série diária."""
     if df_all.empty:
         return pd.DataFrame()
 
@@ -168,7 +164,7 @@ def compute_load_series(df_all: pd.DataFrame) -> pd.DataFrame:
     atl = s.ewm(span=7, adjust=False).mean()
     tsb = ctl.shift(1).fillna(0.0) - atl.shift(1).fillna(0.0)
 
-    out = pd.DataFrame(
+    return pd.DataFrame(
         {
             "data": full_idx.date,
             "carga_dia": s.values.round(1),
@@ -177,13 +173,12 @@ def compute_load_series(df_all: pd.DataFrame) -> pd.DataFrame:
             "tsb": tsb.values.round(1),
         }
     )
-    return out
 
 
 def style_fig(fig, height: int = 290):
     fig.update_layout(
         height=height,
-        margin=dict(l=10, r=10, t=28, b=10),
+        margin=dict(l=10, r=10, t=30, b=10),
         legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0, title=""),
         font=dict(size=11),
     )
@@ -191,7 +186,7 @@ def style_fig(fig, height: int = 290):
 
 
 def fmt_delta(curr: float, prev: float, suffix: str = "", dec: int = 1) -> str | None:
-    if prev is None or pd.isna(prev) or prev == 0:
+    if prev is None or pd.isna(prev) or prev == 0 or pd.isna(curr):
         return None
     diff = curr - prev
     pct = (diff / abs(prev)) * 100
@@ -217,7 +212,7 @@ if df.empty:
     st.warning("Nenhuma sessão encontrada na tabela `treinos_sessoes`.")
     st.stop()
 
-# Barra de filtros compacta no topo (sem rolar a página para achar os filtros)
+# Barra de filtros compacta no topo
 f1, f2, f3 = st.columns([2.2, 3.3, 2.5])
 
 periodo_map = {
@@ -229,7 +224,7 @@ periodo_map = {
 }
 
 with f1:
-    periodo_label = st.selectbox("Período", list(periodo_map.keys()), index=1)
+    periodo_label = st.selectbox("Período", list(periodo_map.keys()), index=2)
 
 modalidades_all = sorted(df["modalidade"].dropna().unique().tolist())
 with f2:
@@ -278,7 +273,7 @@ tab_dash, tab_evol, tab_perf, tab_query = st.tabs(
 )
 
 # ==============================================================================
-# ABA 1: DASHBOARD (Principais dados e leitura rápida)
+# ABA 1: DASHBOARD
 # ==============================================================================
 with tab_dash:
     k1, k2, k3, k4, k5, k6 = st.columns(6)
@@ -304,7 +299,7 @@ with tab_dash:
     k2.metric("Tempo", f"{tempo_atual:,.1f} h", fmt_delta(tempo_atual, tempo_ant, " h", 1))
     k3.metric("Altimetria", f"{elev_atual:,.0f} m", fmt_delta(elev_atual, elev_ant, " m", 0))
     k4.metric("Sessões", f"{sess_atual}", fmt_delta(sess_atual, sess_ant, "", 0))
-    k5.metric("Potência Méd.", f"{pot_atual:.0f} W" if pd.notna(pot_atual) else "—", fmt_delta(pot_atual, pot_ant, " W", 0) if pd.notna(pot_atual) else None)
+    k5.metric("Potência Méd.", f"{pot_atual:.0f} W" if pd.notna(pot_atual) else "—", fmt_delta(pot_atual, pot_ant, " W", 0))
     k6.metric("FC Média", f"{fc_atual:.0f} bpm" if pd.notna(fc_atual) else "—")
 
     st.write("")
@@ -382,7 +377,7 @@ with tab_dash:
 
 
 # ==============================================================================
-# ABA 2: EVOLUÇÃO & CARGA (Série temporal e ATL/CTL/TSB)
+# ABA 2: EVOLUÇÃO & CARGA
 # ==============================================================================
 with tab_evol:
     e1, e2 = st.columns(2)
@@ -444,61 +439,165 @@ with tab_evol:
 
 
 # ==============================================================================
-# ABA 3: POTÊNCIA, FC & EFICIÊNCIA
+# ABA 3: POTÊNCIA, FC & EFICIÊNCIA (Cards de evolução + Barras verticais + Linha)
 # ==============================================================================
 with tab_perf:
+    # Cards superiores com evolução vs período anterior e Min / Avg / Max de cadência
+    c1, c2, c3, c4, c5 = st.columns(5)
+
+    pot_med_curr = df_filt["potencia_media_w"].mean()
+    pot_med_prev = df_prev["potencia_media_w"].mean() if not df_prev.empty else np.nan
+
+    pot_np_curr = df_filt["potencia_np_w"].mean()
+    pot_np_prev = df_prev["potencia_np_w"].mean() if not df_prev.empty else np.nan
+
+    ef_curr = df_filt["eficiencia_w_bpm"].mean()
+    ef_prev = df_prev["eficiencia_w_bpm"].mean() if not df_prev.empty else np.nan
+
+    fc_med_curr = df_filt["fc_media"].mean()
+    fc_med_prev = df_prev["fc_media"].mean() if not df_prev.empty else np.nan
+
+    cad_valid = df_filt["cadencia_media_rpm"].dropna()
+    cad_prev_valid = df_prev["cadencia_media_rpm"].dropna() if not df_prev.empty else pd.Series(dtype=float)
+
+    c1.metric(
+        "Potência Média",
+        f"{pot_med_curr:.0f} W" if pd.notna(pot_med_curr) else "—",
+        fmt_delta(pot_med_curr, pot_med_prev, " W", 0),
+    )
+    c2.metric(
+        "Potência NP Média",
+        f"{pot_np_curr:.0f} W" if pd.notna(pot_np_curr) else "—",
+        fmt_delta(pot_np_curr, pot_np_prev, " W", 0),
+    )
+    c3.metric(
+        "Eficiência (W/bpm)",
+        f"{ef_curr:.2f}" if pd.notna(ef_curr) else "—",
+        fmt_delta(ef_curr, ef_prev, "", 2),
+    )
+    c4.metric(
+        "FC Média",
+        f"{fc_med_curr:.0f} bpm" if pd.notna(fc_med_curr) else "—",
+        fmt_delta(fc_med_curr, fc_med_prev, " bpm", 0),
+    )
+    if not cad_valid.empty:
+        cad_avg = cad_valid.mean()
+        cad_min = cad_valid.min()
+        cad_max = cad_valid.max()
+        cad_prev_avg = cad_prev_valid.mean() if not cad_prev_valid.empty else np.nan
+        delta_cad = fmt_delta(cad_avg, cad_prev_avg, " rpm", 0)
+        sub_cad = f"Mín {cad_min:.0f} · Máx {cad_max:.0f} rpm"
+        c5.metric(
+            "Cadência (Méd / Mín / Máx)",
+            f"{cad_avg:.0f} rpm",
+            delta_cad if delta_cad else sub_cad,
+        )
+        if delta_cad:
+            c5.caption(sub_cad)
+    else:
+        c5.metric("Cadência (Méd / Mín / Máx)", "—")
+
+    st.write("")
     p1, p2 = st.columns(2)
 
+    # Gráfico 1: Barras verticais separadas por tipo de modalidade
     with p1:
-        st.subheader("Potência Média (W) × FC Média (bpm)")
-        df_pfc = df_filt.dropna(subset=["potencia_media_w", "fc_media"])
-        if not df_pfc.empty:
-            fig_p1 = px.scatter(
-                df_pfc,
-                x="fc_media",
-                y="potencia_media_w",
-                color="modalidade",
-                size="duracao_h",
-                hover_data=["data", "nome_atividade", "distancia_km"],
-                labels={"fc_media": "FC Média (bpm)", "potencia_media_w": "Potência Média (W)", "modalidade": ""},
+        st.subheader("Potência por tipo de treino (W)")
+        df_pot_mod = (
+            df_filt.groupby("modalidade", as_index=False)
+            .agg(
+                pot_media=("potencia_media_w", "mean"),
+                pot_np=("potencia_np_w", "mean"),
+                fc_media=("fc_media", "mean"),
+                sessoes=("id_externo", "count"),
             )
-            st.plotly_chart(style_fig(fig_p1, height=290), use_container_width=True)
-        else:
-            st.info("Nenhuma sessão com potência e FC médias no filtro atual.")
+            .dropna(subset=["pot_media"])
+            .sort_values("pot_media", ascending=False)
+        )
+        if not df_pot_mod.empty:
+            df_bar_melt = df_pot_mod.melt(
+                id_vars=["modalidade"],
+                value_vars=["pot_media", "pot_np"],
+                var_name="metrica",
+                value_name="watts",
+            ).dropna(subset=["watts"])
+            df_bar_melt["metrica"] = df_bar_melt["metrica"].map(
+                {"pot_media": "Potência Média (W)", "pot_np": "Potência NP (W)"}
+            )
+            df_bar_melt["watts"] = df_bar_melt["watts"].round(0)
 
+            fig_p1 = px.bar(
+                df_bar_melt,
+                x="modalidade",
+                y="watts",
+                color="metrica",
+                barmode="group",
+                text="watts",
+                labels={"modalidade": "Modalidade", "watts": "Watts (W)", "metrica": ""},
+            )
+            fig_p1.update_traces(textposition="outside")
+            fig_p1.update_yaxes(range=[0, df_bar_melt["watts"].max() * 1.18])
+            st.plotly_chart(style_fig(fig_p1, height=310), use_container_width=True)
+        else:
+            st.info("Sem sessões com potência registrada no período.")
+
+    # Gráfico 2: Linha de evolução temporal (Eficiência W/bpm ou Potência Média)
     with p2:
-        st.subheader("Eficiência Aeróbica (W / bpm) ao longo do tempo")
-        df_ef = df_filt.dropna(subset=["eficiencia_w_bpm"]).sort_values("data_hora_sp")
+        st.subheader("Evolução da Eficiência (W/bpm) por data")
+        df_ef = df_filt.dropna(subset=["eficiencia_w_bpm"]).sort_values("data_hora_sp").copy()
         if not df_ef.empty:
-            fig_p2 = px.scatter(
+            fig_p2 = px.line(
                 df_ef,
                 x="data_hora_sp",
                 y="eficiencia_w_bpm",
                 color="modalidade",
+                markers=True,
                 hover_data=["nome_atividade", "potencia_media_w", "fc_media"],
-                labels={"data_hora_sp": "Data", "eficiencia_w_bpm": "W / bpm", "modalidade": ""},
+                labels={"data_hora_sp": "Data", "eficiencia_w_bpm": "Eficiência (W/bpm)", "modalidade": ""},
             )
-            st.plotly_chart(style_fig(fig_p2, height=290), use_container_width=True)
+            fig_p2.update_traces(line=dict(width=2.2), marker=dict(size=7))
+            st.plotly_chart(style_fig(fig_p2, height=310), use_container_width=True)
         else:
             st.info("Sem sessões com potência e FC médias para calcular W/bpm.")
 
-    st.subheader("Cadência Média (rpm) por modalidade")
-    df_cad = df_filt.dropna(subset=["cadencia_media_rpm"])
-    if not df_cad.empty:
-        fig_p3 = px.box(
-            df_cad,
-            x="modalidade",
-            y="cadencia_media_rpm",
-            color="modalidade",
-            labels={"modalidade": "", "cadencia_media_rpm": "Cadência Média (rpm)"},
+    # Resumo por modalidade (Cadência Mín / Média / Máx + FC e Potência)
+    st.subheader("Resumo de performance e cadência por modalidade")
+    resumo_mod = (
+        df_filt.groupby("modalidade", as_index=False)
+        .agg(
+            sessoes=("id_externo", "count"),
+            pot_media=("potencia_media_w", "mean"),
+            pot_max=("potencia_media_w", "max"),
+            fc_media=("fc_media", "mean"),
+            ef_media=("eficiencia_w_bpm", "mean"),
+            cad_min=("cadencia_media_rpm", "min"),
+            cad_media=("cadencia_media_rpm", "mean"),
+            cad_max=("cadencia_media_rpm", "max"),
         )
-        st.plotly_chart(style_fig(fig_p3, height=260), use_container_width=True)
-    else:
-        st.info("Sem dados de cadência média no filtro atual.")
+        .sort_values("sessoes", ascending=False)
+    )
+    if not resumo_mod.empty:
+        resumo_mod = resumo_mod.rename(
+            columns={
+                "modalidade": "Modalidade",
+                "sessoes": "Sessões",
+                "pot_media": "Pot. Méd (W)",
+                "pot_max": "Pot. Máx (W)",
+                "fc_media": "FC Méd (bpm)",
+                "ef_media": "W/bpm",
+                "cad_min": "Cad. Mín (rpm)",
+                "cad_media": "Cad. Méd (rpm)",
+                "cad_max": "Cad. Máx (rpm)",
+            }
+        )
+        for col_r in ["Pot. Méd (W)", "Pot. Máx (W)", "FC Méd (bpm)", "Cad. Mín (rpm)", "Cad. Méd (rpm)", "Cad. Máx (rpm)"]:
+            resumo_mod[col_r] = resumo_mod[col_r].round(0)
+        resumo_mod["W/bpm"] = resumo_mod["W/bpm"].round(2)
+        st.dataframe(resumo_mod, use_container_width=True, hide_index=True)
 
 
 # ==============================================================================
-# ABA 4: CONSULTA & HISTÓRICO (Filtros finos + Tabela + CSV)
+# ABA 4: CONSULTA & HISTÓRICO
 # ==============================================================================
 with tab_query:
     q1, q2, q3 = st.columns([2, 2, 2])
