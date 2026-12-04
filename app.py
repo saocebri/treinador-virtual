@@ -63,7 +63,7 @@ st.markdown(
         }
         .info-card-sub {
             font-size: 0.78rem;
-            opacity: 0.8;
+            opacity: 0.82;
             margin-top: 0.25rem;
         }
         .stTabs [data-baseweb="tab"] {
@@ -130,6 +130,7 @@ def load_sessions(database_url: str) -> pd.DataFrame:
 
     df["distancia_km"] = pd.to_numeric(df["distancia_m"], errors="coerce").fillna(0.0) / 1000.0
     df["duracao_h"] = pd.to_numeric(df["duracao_seg"], errors="coerce").fillna(0.0) / 3600.0
+    df["duracao_min"] = pd.to_numeric(df["duracao_seg"], errors="coerce").fillna(0.0) / 60.0
     df["elevacao_m"] = pd.to_numeric(df["ganho_elev_m"], errors="coerce").fillna(0.0)
 
     for col in [
@@ -157,6 +158,9 @@ def load_sessions(database_url: str) -> pd.DataFrame:
     )
 
     df["carga_efetiva"] = df["carga_treino"].fillna((df["duracao_h"] * 50.0).round(1))
+    df["nome_limpo"] = df["nome_atividade"].fillna("Sem nome").str.strip()
+    df["trajeto_chave"] = df["nome_limpo"].str.lower()
+
     return df.sort_values("data_hora_sp", ascending=False).reset_index(drop=True)
 
 
@@ -203,6 +207,79 @@ def fmt_val(val: float, suffix: str = "", dec: int = 0, fallback: str = "—") -
     if val is None or pd.isna(val):
         return fallback
     return f"{val:,.{dec}f}{suffix}"
+
+
+def avaliar_evolucao_treino(treino_row: pd.Series, ref_df: pd.DataFrame) -> tuple[str, list[str]]:
+    """Compara um treino selecionado contra passagens anteriores no mesmo trajeto."""
+    if ref_df.empty:
+        return (
+            "Primeira ocorrência registrada neste trajeto",
+            ["Não há treinos anteriores no mesmo trajeto para comparar evolução."],
+        )
+
+    pontos = 0
+    sinais: list[str] = []
+
+    # 1. Velocidade média (maior = mais rápido no trajeto)
+    vel_t = treino_row.get("vel_media_kmh")
+    vel_ref = ref_df["vel_media_kmh"].mean()
+    if pd.notna(vel_t) and pd.notna(vel_ref) and vel_ref > 0:
+        diff_vel = vel_t - vel_ref
+        pct_vel = (diff_vel / vel_ref) * 100
+        if diff_vel > 0.2:
+            pontos += 1
+            sinais.append(f"Velocidade {diff_vel:+.1f} km/h ({pct_vel:+.1f}%) acima da média anterior ({vel_ref:.1f} km/h).")
+        elif diff_vel < -0.2:
+            pontos -= 1
+            sinais.append(f"Velocidade {diff_vel:+.1f} km/h ({pct_vel:+.1f}%) abaixo da média anterior ({vel_ref:.1f} km/h).")
+        else:
+            sinais.append(f"Velocidade estável em relação à média anterior ({vel_t:.1f} vs {vel_ref:.1f} km/h).")
+
+    # 2. Eficiência aeróbica W/bpm (maior = mais potência por batimento)
+    ef_t = treino_row.get("eficiencia_w_bpm")
+    ef_ref = ref_df["eficiencia_w_bpm"].mean()
+    if pd.notna(ef_t) and pd.notna(ef_ref) and ef_ref > 0:
+        diff_ef = ef_t - ef_ref
+        pct_ef = (diff_ef / ef_ref) * 100
+        if diff_ef > 0.03:
+            pontos += 1
+            sinais.append(f"Eficiência W/bpm {diff_ef:+.2f} ({pct_ef:+.1f}%) superior à média anterior ({ef_ref:.2f}).")
+        elif diff_ef < -0.03:
+            pontos -= 1
+            sinais.append(f"Eficiência W/bpm {diff_ef:+.2f} ({pct_ef:+.1f}%) inferior à média anterior ({ef_ref:.2f}).")
+        else:
+            sinais.append(f"Eficiência W/bpm alinhada à média anterior ({ef_t:.2f} vs {ef_ref:.2f}).")
+
+    # 3. Potência média
+    pot_t = treino_row.get("potencia_media_w")
+    pot_ref = ref_df["potencia_media_w"].mean()
+    if pd.notna(pot_t) and pd.notna(pot_ref) and pot_ref > 0:
+        diff_pot = pot_t - pot_ref
+        pct_pot = (diff_pot / pot_ref) * 100
+        sinais.append(f"Potência média de {pot_t:.0f} W vs {pot_ref:.0f} W ({pct_pot:+.1f}%) na média anterior.")
+
+    # 4. FC média (menor FC para rendimento igual/maior indica menor esforço cardíaco)
+    fc_t = treino_row.get("fc_media")
+    fc_ref = ref_df["fc_media"].mean()
+    if pd.notna(fc_t) and pd.notna(fc_ref) and fc_ref > 0:
+        diff_fc = fc_t - fc_ref
+        if diff_fc <= -2.0:
+            pontos += 1
+            sinais.append(f"FC média {diff_fc:+.0f} bpm menor que a média anterior ({fc_ref:.0f} bpm).")
+        elif diff_fc >= 3.0:
+            pontos -= 1
+            sinais.append(f"FC média {diff_fc:+.0f} bpm acima da média anterior ({fc_ref:.0f} bpm).")
+        else:
+            sinais.append(f"FC média próxima à média anterior ({fc_t:.0f} vs {fc_ref:.0f} bpm).")
+
+    if pontos >= 1:
+        veredito = "Evoluiu em relação ao histórico do trajeto"
+    elif pontos <= -1:
+        veredito = "Abaixo da média do trajeto (possível fadiga, vento/terreno ou giro leve)"
+    else:
+        veredito = "Desempenho consistente / estável no trajeto"
+
+    return veredito, sinais
 
 
 # Cabeçalho enxuto
@@ -273,17 +350,18 @@ if busca_nome.strip():
         df_filt["nome_atividade"].fillna("").str.lower().str.contains(termo, regex=False)
     ]
 
-tab_dash, tab_evol, tab_perf, tab_query = st.tabs(
+tab_dash, tab_evol, tab_perf, tab_comp, tab_query = st.tabs(
     [
         "📊 Dashboard",
         "📈 Evolução & Carga",
         "⚡ Potência, FC & Eficiência",
+        "⚖️ Comparativo",
         "🔎 Consulta & Histórico",
     ]
 )
 
 # ==============================================================================
-# ABA 1: DASHBOARD (Cards principais + Cards por modalidade + Últimas sessões)
+# ABA 1: DASHBOARD
 # ==============================================================================
 with tab_dash:
     k1, k2, k3, k4, k5, k6 = st.columns(6)
@@ -327,8 +405,7 @@ with tab_dash:
         )
         cols_mod = st.columns(min(4, max(1, len(mod_res))))
         for idx, row in mod_res.iterrows():
-            col_target = cols_mod[idx % len(cols_mod)]
-            with col_target:
+            with cols_mod[idx % len(cols_mod)]:
                 st.markdown(
                     f"""
                     <div class="info-card">
@@ -376,7 +453,7 @@ with tab_dash:
 
 
 # ==============================================================================
-# ABA 2: EVOLUÇÃO & CARGA (Cards de evolução + Carga CTL/ATL/TSB + Semanas)
+# ABA 2: EVOLUÇÃO & CARGA
 # ==============================================================================
 with tab_evol:
     st.subheader("Evolução vs. período anterior")
@@ -441,7 +518,7 @@ with tab_evol:
 
 
 # ==============================================================================
-# ABA 3: POTÊNCIA, FC & EFICIÊNCIA (Cards gerais + Cadência Méd/Mín/Máx + Modalidades)
+# ABA 3: POTÊNCIA, FC & EFICIÊNCIA
 # ==============================================================================
 with tab_perf:
     st.subheader("Indicadores gerais e evolução")
@@ -522,7 +599,303 @@ with tab_perf:
 
 
 # ==============================================================================
-# ABA 4: CONSULTA & HISTÓRICO
+# ABA 4: COMPARATIVO (Períodos customizados OU 1 treino vs mesmo trajeto)
+# ==============================================================================
+with tab_comp:
+    modo_comp = st.radio(
+        "Tipo de comparativo",
+        options=["Comparar dois períodos", "Consultar 1 treino vs. mesmo trajeto"],
+        horizontal=True,
+    )
+
+    # --------------------------------------------------------------------------
+    # MODO A: COMPARAR DOIS PERÍODOS
+    # --------------------------------------------------------------------------
+    if modo_comp == "Comparar dois períodos":
+        data_min_db = df_base_mod["data"].min()
+        data_max_db = df_base_mod["data"].max()
+
+        p_col1, p_col2, p_col3 = st.columns([2.2, 2.9, 2.9])
+        with p_col1:
+            atalho_comp = st.selectbox(
+                "Atalho de período",
+                options=["Últimos 7d vs 7d ant.", "Últimos 14d vs 14d ant.", "Últimos 30d vs 30d ant.", "Datas personalizadas"],
+                index=0,
+            )
+
+        if atalho_comp == "Últimos 7d vs 7d ant.":
+            a_ini, a_fim = hoje_sp - pd.Timedelta(days=7), hoje_sp
+            b_ini, b_fim = hoje_sp - pd.Timedelta(days=14), hoje_sp - pd.Timedelta(days=7)
+        elif atalho_comp == "Últimos 14d vs 14d ant.":
+            a_ini, a_fim = hoje_sp - pd.Timedelta(days=14), hoje_sp
+            b_ini, b_fim = hoje_sp - pd.Timedelta(days=28), hoje_sp - pd.Timedelta(days=14)
+        elif atalho_comp == "Últimos 30d vs 30d ant.":
+            a_ini, a_fim = hoje_sp - pd.Timedelta(days=30), hoje_sp
+            b_ini, b_fim = hoje_sp - pd.Timedelta(days=60), hoje_sp - pd.Timedelta(days=30)
+        else:
+            a_ini, a_fim = hoje_sp - pd.Timedelta(days=15), hoje_sp
+            b_ini, b_fim = hoje_sp - pd.Timedelta(days=30), hoje_sp - pd.Timedelta(days=15)
+
+        with p_col2:
+            st.markdown("**Período A (Atual / Referência)**")
+            a_dates = st.date_input(
+                "Intervalo A",
+                value=(max(data_min_db, a_ini), min(data_max_db, a_fim)),
+                min_value=data_min_db,
+                max_value=data_max_db,
+                disabled=(atalho_comp != "Datas personalizadas"),
+                key="comp_a_dates",
+            )
+        with p_col3:
+            st.markdown("**Período B (Base de comparação)**")
+            b_dates = st.date_input(
+                "Intervalo B",
+                value=(max(data_min_db, b_ini), min(data_max_db, b_fim)),
+                min_value=data_min_db,
+                max_value=data_max_db,
+                disabled=(atalho_comp != "Datas personalizadas"),
+                key="comp_b_dates",
+            )
+
+        if isinstance(a_dates, tuple) and len(a_dates) == 2:
+            d_a_ini, d_a_fim = a_dates
+        else:
+            d_a_ini = d_a_fim = a_dates if not isinstance(a_dates, tuple) else a_dates[0]
+
+        if isinstance(b_dates, tuple) and len(b_dates) == 2:
+            d_b_ini, d_b_fim = b_dates
+        else:
+            d_b_ini = d_b_fim = b_dates if not isinstance(b_dates, tuple) else b_dates[0]
+
+        df_a = df_base_mod[(df_base_mod["data"] >= d_a_ini) & (df_base_mod["data"] <= d_a_fim)]
+        df_b = df_base_mod[(df_base_mod["data"] >= d_b_ini) & (df_base_mod["data"] <= d_b_fim)]
+
+        st.caption(
+            f"Período A: {d_a_ini} a {d_a_fim} ({len(df_a)} treinos) · "
+            f"Período B: {d_b_ini} a {d_b_fim} ({len(df_b)} treinos)"
+        )
+
+        m1, m2, m3, m4 = st.columns(4)
+        a_km, b_km = float(df_a["distancia_km"].sum()), float(df_b["distancia_km"].sum())
+        a_h, b_h = float(df_a["duracao_h"].sum()), float(df_b["duracao_h"].sum())
+        a_el, b_el = float(df_a["elevacao_m"].sum()), float(df_b["elevacao_m"].sum())
+        a_cg, b_cg = float(df_a["carga_efetiva"].sum()), float(df_b["carga_efetiva"].sum())
+
+        m1.metric("Distância (A vs B)", f"{a_km:,.1f} km", fmt_delta(a_km, b_km, " km", 1))
+        m1.caption(f"Período B: {b_km:,.1f} km")
+
+        m2.metric("Tempo (A vs B)", f"{a_h:,.1f} h", fmt_delta(a_h, b_h, " h", 1))
+        m2.caption(f"Período B: {b_h:,.1f} h")
+
+        m3.metric("Altimetria (A vs B)", f"{a_el:,.0f} m", fmt_delta(a_el, b_el, " m", 0))
+        m3.caption(f"Período B: {b_el:,.0f} m")
+
+        m4.metric("Carga Total (A vs B)", f"{a_cg:,.0f}", fmt_delta(a_cg, b_cg, "", 0))
+        m4.caption(f"Período B: {b_cg:,.0f}")
+
+        n1, n2, n3, n4 = st.columns(4)
+        a_pot, b_pot = float(df_a["potencia_media_w"].mean()), float(df_b["potencia_media_w"].mean())
+        a_fc, b_fc = float(df_a["fc_media"].mean()), float(df_b["fc_media"].mean())
+        a_ef, b_ef = float(df_a["eficiencia_w_bpm"].mean()), float(df_b["eficiencia_w_bpm"].mean())
+        a_cad, b_cad = float(df_a["cadencia_media_rpm"].mean()), float(df_b["cadencia_media_rpm"].mean())
+
+        n1.metric("Potência Méd.", fmt_val(a_pot, " W", 0), fmt_delta(a_pot, b_pot, " W", 0))
+        n1.caption(f"Período B: {fmt_val(b_pot, ' W', 0)}")
+
+        n2.metric("FC Média", fmt_val(a_fc, " bpm", 0), fmt_delta(a_fc, b_fc, " bpm", 0))
+        n2.caption(f"Período B: {fmt_val(b_fc, ' bpm', 0)}")
+
+        n3.metric("Eficiência (W/bpm)", fmt_val(a_ef, "", 2), fmt_delta(a_ef, b_ef, "", 2))
+        n3.caption(f"Período B: {fmt_val(b_ef, '', 2)}")
+
+        n4.metric("Cadência Méd.", fmt_val(a_cad, " rpm", 0), fmt_delta(a_cad, b_cad, " rpm", 0))
+        n4.caption(f"Período B: {fmt_val(b_cad, ' rpm', 0)}")
+
+    # --------------------------------------------------------------------------
+    # MODO B: 1 ÚNICO TREINO VS MESMO TRAJETO
+    # --------------------------------------------------------------------------
+    else:
+        if df_base_mod.empty:
+            st.info("Nenhum treino disponível para seleção.")
+        else:
+            opcoes_idx = df_base_mod.index.tolist()
+
+            def format_treino(i: int) -> str:
+                r = df_base_mod.loc[i]
+                dt_str = r["data_hora_sp"].strftime("%d/%m/%Y %H:%M")
+                return f"{dt_str} · [{r['modalidade']}] {r['nome_limpo']} ({r['distancia_km']:.1f} km)"
+
+            s_col1, s_col2 = st.columns([3.5, 1.5])
+            with s_col1:
+                idx_sel = st.selectbox(
+                    "Escolha 1 treino para consultar e comparar",
+                    options=opcoes_idx,
+                    format_func=format_treino,
+                    index=0,
+                )
+            with s_col2:
+                criterio_trajeto = st.selectbox(
+                    "Critério de mesmo trajeto",
+                    options=["Mesmo nome exato", "Nome similar ou mesma distância (±15%)"],
+                    index=0,
+                )
+
+            treino = df_base_mod.loc[idx_sel]
+
+            # Filtrar ocorrências ANTERIORES no mesmo trajeto
+            anteriores = df_base_mod[
+                (df_base_mod["data_hora_sp"] < treino["data_hora_sp"])
+                & (df_base_mod["modalidade"] == treino["modalidade"])
+            ].copy()
+
+            if criterio_trajeto == "Mesmo nome exato":
+                mesmo_trajeto = anteriores[anteriores["trajeto_chave"] == treino["trajeto_chave"]].copy()
+            else:
+                dist_ref = float(treino["distancia_km"])
+                if dist_ref > 0:
+                    mesmo_trajeto = anteriores[
+                        (anteriores["trajeto_chave"] == treino["trajeto_chave"])
+                        | (
+                            (anteriores["distancia_km"] >= dist_ref * 0.85)
+                            & (anteriores["distancia_km"] <= dist_ref * 1.15)
+                        )
+                    ].copy()
+                else:
+                    mesmo_trajeto = anteriores[anteriores["trajeto_chave"] == treino["trajeto_chave"]].copy()
+
+            mesmo_trajeto = mesmo_trajeto.sort_values("data_hora_sp", ascending=False).reset_index(drop=True)
+
+            st.subheader("Treino selecionado")
+            t1, t2, t3, t4, t5, t6 = st.columns(6)
+            t1.metric("Distância", f"{treino['distancia_km']:.2f} km")
+            t2.metric("Tempo", f"{treino['duracao_min']:.0f} min", f"{treino['duracao_h']:.2f} h")
+            t3.metric("Vel. Média", fmt_val(treino["vel_media_kmh"], " km/h", 1))
+            t4.metric("Elevação", f"{treino['elevacao_m']:.0f} m")
+            t5.metric("Potência Méd.", fmt_val(treino["potencia_media_w"], " W", 0), f"NP: {fmt_val(treino['potencia_np_w'], ' W', 0)}")
+            t6.metric("FC / Eficiência", fmt_val(treino["fc_media"], " bpm", 0), f"W/bpm: {fmt_val(treino['eficiencia_w_bpm'], '', 2)}")
+
+            cad_t_txt = fmt_val(treino["cadencia_media_rpm"], " rpm", 0)
+            carga_t_txt = fmt_val(treino["carga_efetiva"], "", 0)
+            st.caption(
+                f"Data/hora: {treino['data_hora_sp'].strftime('%d/%m/%Y %H:%M')} · "
+                f"Modalidade: {treino['modalidade']} · Cadência média: {cad_t_txt} · Carga: {carga_t_txt}"
+            )
+
+            # Diagnóstico de evolução vs histórico do mesmo trajeto
+            veredito, detalhes_evo = avaliar_evolucao_treino(treino, mesmo_trajeto)
+
+            st.subheader("Evolução vs. histórico no mesmo trajeto")
+            if mesmo_trajeto.empty:
+                st.markdown(
+                    f"""
+                    <div class="info-card">
+                        <div class="info-card-title">{veredito}</div>
+                        <div class="info-card-sub">{detalhes_evo[0]}</div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+            else:
+                ultima_passagem = mesmo_trajeto.iloc[0]
+                media_vel_ant = mesmo_trajeto["vel_media_kmh"].mean()
+                media_pot_ant = mesmo_trajeto["potencia_media_w"].mean()
+                media_ef_ant = mesmo_trajeto["eficiencia_w_bpm"].mean()
+                media_fc_ant = mesmo_trajeto["fc_media"].mean()
+
+                e_c1, e_c2, e_c3, e_c4 = st.columns(4)
+                e_c1.metric(
+                    "Vel. vs Média Trajeto",
+                    fmt_val(treino["vel_media_kmh"], " km/h", 1),
+                    fmt_delta(treino["vel_media_kmh"], media_vel_ant, " km/h", 1),
+                )
+                e_c1.caption(f"Média anterior ({len(mesmo_trajeto)}x): {fmt_val(media_vel_ant, ' km/h', 1)}")
+
+                e_c2.metric(
+                    "Potência vs Média Trajeto",
+                    fmt_val(treino["potencia_media_w"], " W", 0),
+                    fmt_delta(treino["potencia_media_w"], media_pot_ant, " W", 0),
+                )
+                e_c2.caption(f"Média anterior: {fmt_val(media_pot_ant, ' W', 0)}")
+
+                e_c3.metric(
+                    "Eficiência vs Média Trajeto",
+                    fmt_val(treino["eficiencia_w_bpm"], "", 2),
+                    fmt_delta(treino["eficiencia_w_bpm"], media_ef_ant, "", 2),
+                )
+                e_c3.caption(f"Média anterior: {fmt_val(media_ef_ant, '', 2)} W/bpm")
+
+                e_c4.metric(
+                    "FC vs Média Trajeto",
+                    fmt_val(treino["fc_media"], " bpm", 0),
+                    fmt_delta(treino["fc_media"], media_fc_ant, " bpm", 0),
+                )
+                e_c4.caption(
+                    f"Última vez: {ultima_passagem['data_hora_sp'].strftime('%d/%m/%y')} "
+                    f"({fmt_val(ultima_passagem['vel_media_kmh'], ' km/h', 1)})"
+                )
+
+                bullets_html = "<br>".join([f"• {item}" for item in detalhes_evo])
+                st.markdown(
+                    f"""
+                    <div class="info-card">
+                        <div class="info-card-title">Diagnóstico: {veredito}</div>
+                        <div class="info-card-sub">{bullets_html}</div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+
+                st.subheader(f"Passagens anteriores no mesmo trajeto ({len(mesmo_trajeto)} encontradas)")
+                hist_traj = mesmo_trajeto[
+                    [
+                        "data_hora_sp",
+                        "nome_limpo",
+                        "distancia_km",
+                        "duracao_min",
+                        "vel_media_kmh",
+                        "elevacao_m",
+                        "potencia_media_w",
+                        "fc_media",
+                        "eficiencia_w_bpm",
+                        "cadencia_media_rpm",
+                    ]
+                ].copy()
+                hist_traj["Data"] = hist_traj["data_hora_sp"].dt.strftime("%d/%m/%Y %H:%M")
+                hist_traj = hist_traj.drop(columns=["data_hora_sp"]).rename(
+                    columns={
+                        "nome_limpo": "Atividade",
+                        "distancia_km": "Dist. (km)",
+                        "duracao_min": "Tempo (min)",
+                        "vel_media_kmh": "Vel. (km/h)",
+                        "elevacao_m": "Elev. (m)",
+                        "potencia_media_w": "Pot. (W)",
+                        "fc_media": "FC (bpm)",
+                        "eficiencia_w_bpm": "W/bpm",
+                        "cadencia_media_rpm": "Cad. (rpm)",
+                    }
+                )
+                hist_traj = hist_traj[
+                    [
+                        "Data",
+                        "Atividade",
+                        "Dist. (km)",
+                        "Tempo (min)",
+                        "Vel. (km/h)",
+                        "Elev. (m)",
+                        "Pot. (W)",
+                        "FC (bpm)",
+                        "W/bpm",
+                        "Cad. (rpm)",
+                    ]
+                ]
+                hist_traj["Dist. (km)"] = hist_traj["Dist. (km)"].round(2)
+                hist_traj["Tempo (min)"] = hist_traj["Tempo (min)"].round(0)
+                hist_traj["Elev. (m)"] = hist_traj["Elev. (m)"].round(0)
+                st.dataframe(hist_traj, use_container_width=True, hide_index=True, height=250)
+
+
+# ==============================================================================
+# ABA 5: CONSULTA & HISTÓRICO
 # ==============================================================================
 with tab_query:
     q1, q2, q3 = st.columns([2, 2, 2])
