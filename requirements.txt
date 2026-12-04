@@ -3,3 +3,5 @@ requests>=2.31
 streamlit>=1.38
 pandas>=2.2
 plotly>=5.22
+gspread>=6.1
+google-auth>=2.30
