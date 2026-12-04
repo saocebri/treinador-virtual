@@ -1,14 +1,16 @@
-﻿import os
+import os
 from datetime import datetime, timedelta, timezone
 import psycopg
 import requests
 
 
-def get_env(name: str) -> str:
+def get_env(name: str, required: bool = True) -> str:
     val = os.getenv(name)
-    if not val:
+    if val is not None:
+        val = val.strip().strip('"').strip("'")
+    if required and not val:
         raise RuntimeError(f"Variável de ambiente obrigatória não definida: {name}")
-    return val
+    return val or ""
 
 
 def refresh_strava_token(client_id: str, client_secret: str, refresh_token: str) -> str:
@@ -26,17 +28,22 @@ def refresh_strava_token(client_id: str, client_secret: str, refresh_token: str)
     return resp.json()["access_token"]
 
 
-def fetch_activities(access_token: str, days_back: int = 30) -> list[dict]:
-    after_ts = int((datetime.now(timezone.utc) - timedelta(days=days_back)).timestamp())
+def fetch_activities(access_token: str, days_back: int | None = 30) -> list[dict]:
     headers = {"Authorization": f"Bearer {access_token}"}
     activities: list[dict] = []
     page = 1
 
     while True:
+        params: dict[str, int] = {"per_page": 200, "page": page}
+        if days_back is not None:
+            params["after"] = int(
+                (datetime.now(timezone.utc) - timedelta(days=days_back)).timestamp()
+            )
+
         resp = requests.get(
             "https://www.strava.com/api/v3/athlete/activities",
             headers=headers,
-            params={"after": after_ts, "per_page": 100, "page": page},
+            params=params,
             timeout=30,
         )
         resp.raise_for_status()
@@ -151,11 +158,17 @@ def main() -> None:
     client_id = get_env("STRAVA_CLIENT_ID")
     client_secret = get_env("STRAVA_CLIENT_SECRET")
     refresh_token = get_env("STRAVA_REFRESH_TOKEN")
+    sync_all = get_env("SYNC_ALL_HISTORY", required=False).lower() == "true"
 
     access_token = refresh_strava_token(client_id, client_secret, refresh_token)
-    activities = fetch_activities(access_token, days_back=30)
+    days_back = None if sync_all else 30
+    activities = fetch_activities(access_token, days_back=days_back)
     saved = upsert_activities(database_url, activities)
-    print(f"Sincronização concluída: {len(activities)} atividades lidas, {saved} processadas no Neon.")
+    modo = "HISTÓRICO COMPLETO" if sync_all else "ÚLTIMOS 30 DIAS"
+    print(
+        f"Sincronização [{modo}] concluída: {len(activities)} atividades lidas, "
+        f"{saved} processadas no Neon."
+    )
 
 
 if __name__ == "__main__":
