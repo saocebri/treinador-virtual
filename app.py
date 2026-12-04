@@ -2,6 +2,7 @@ import os
 import numpy as np
 import pandas as pd
 import psycopg
+import requests
 import streamlit as st
 
 st.set_page_config(
@@ -77,20 +78,45 @@ st.markdown(
 )
 
 
-def get_database_url() -> str:
-    url = ""
+def get_secret_or_env(key: str) -> str:
+    val = ""
     try:
-        if "DATABASE_URL" in st.secrets:
-            url = str(st.secrets["DATABASE_URL"])
+        if key in st.secrets:
+            val = str(st.secrets[key])
     except Exception:
-        url = ""
-    if not url:
-        url = os.getenv("DATABASE_URL", "")
-    url = url.strip().strip('"').strip("'")
+        val = ""
+    if not val:
+        val = os.getenv(key, "")
+    return val.strip().strip('"').strip("'")
+
+
+def get_database_url() -> str:
+    url = get_secret_or_env("DATABASE_URL")
     if not url:
         st.error("DATABASE_URL não configurada nos Secrets do Streamlit ou variáveis de ambiente.")
         st.stop()
     return url
+
+
+def trigger_github_sync() -> tuple[bool, str]:
+    token = get_secret_or_env("GITHUB_TOKEN")
+    if not token:
+        return False, "GITHUB_TOKEN não configurado nos Secrets do Streamlit."
+
+    url = "https://api.github.com/repos/saocebri/treinador-virtual/actions/workflows/sync_strava.yml/dispatches"
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    try:
+        resp = requests.post(url, headers=headers, json={"ref": "main"}, timeout=15)
+    except requests.RequestException as exc:
+        return False, f"Falha de rede ao acionar GitHub Actions: {exc}"
+
+    if resp.status_code == 204:
+        return True, "Sincronização iniciada na nuvem! Aguarde ~30s e toque em Recarregar."
+    return False, f"Erro ao acionar GitHub Actions ({resp.status_code}): {resp.text}"
 
 
 @st.cache_data(ttl=300)
@@ -220,7 +246,6 @@ def avaliar_evolucao_treino(treino_row: pd.Series, ref_df: pd.DataFrame) -> tupl
     pontos = 0
     sinais: list[str] = []
 
-    # 1. Velocidade média (maior = mais rápido no trajeto)
     vel_t = treino_row.get("vel_media_kmh")
     vel_ref = ref_df["vel_media_kmh"].mean()
     if pd.notna(vel_t) and pd.notna(vel_ref) and vel_ref > 0:
@@ -235,7 +260,6 @@ def avaliar_evolucao_treino(treino_row: pd.Series, ref_df: pd.DataFrame) -> tupl
         else:
             sinais.append(f"Velocidade estável em relação à média anterior ({vel_t:.1f} vs {vel_ref:.1f} km/h).")
 
-    # 2. Eficiência aeróbica W/bpm (maior = mais potência por batimento)
     ef_t = treino_row.get("eficiencia_w_bpm")
     ef_ref = ref_df["eficiencia_w_bpm"].mean()
     if pd.notna(ef_t) and pd.notna(ef_ref) and ef_ref > 0:
@@ -250,7 +274,6 @@ def avaliar_evolucao_treino(treino_row: pd.Series, ref_df: pd.DataFrame) -> tupl
         else:
             sinais.append(f"Eficiência W/bpm alinhada à média anterior ({ef_t:.2f} vs {ef_ref:.2f}).")
 
-    # 3. Potência média
     pot_t = treino_row.get("potencia_media_w")
     pot_ref = ref_df["potencia_media_w"].mean()
     if pd.notna(pot_t) and pd.notna(pot_ref) and pot_ref > 0:
@@ -258,7 +281,6 @@ def avaliar_evolucao_treino(treino_row: pd.Series, ref_df: pd.DataFrame) -> tupl
         pct_pot = (diff_pot / pot_ref) * 100
         sinais.append(f"Potência média de {pot_t:.0f} W vs {pot_ref:.0f} W ({pct_pot:+.1f}%) na média anterior.")
 
-    # 4. FC média (menor FC para rendimento igual/maior indica menor esforço cardíaco)
     fc_t = treino_row.get("fc_media")
     fc_ref = ref_df["fc_media"].mean()
     if pd.notna(fc_t) and pd.notna(fc_ref) and fc_ref > 0:
@@ -282,14 +304,23 @@ def avaliar_evolucao_treino(treino_row: pd.Series, ref_df: pd.DataFrame) -> tupl
     return veredito, sinais
 
 
-# Cabeçalho enxuto
-col_h1, col_h2 = st.columns([5, 1])
+# Cabeçalho enxuto com disparo remoto e recarga de tela
+col_h1, col_h2, col_h3 = st.columns([4.4, 1.4, 1.1])
 with col_h1:
     st.title("🚴 Treinador Virtual")
     st.caption("Painel em cards · Neon PostgreSQL + Strava")
 with col_h2:
     st.write("")
-    if st.button("↻ Atualizar", use_container_width=True):
+    if st.button("🔄 Sincronizar Nuvem", use_container_width=True):
+        ok, msg = trigger_github_sync()
+        if ok:
+            st.toast(msg, icon="✅")
+            st.cache_data.clear()
+        else:
+            st.error(msg)
+with col_h3:
+    st.write("")
+    if st.button("↻ Recarregar", use_container_width=True):
         st.cache_data.clear()
         st.rerun()
 
@@ -404,7 +435,7 @@ with tab_dash:
             .sort_values("horas", ascending=False)
         )
         cols_mod = st.columns(min(4, max(1, len(mod_res))))
-        for idx, row in mod_res.iterrows():
+        for idx, (_, row) in enumerate(mod_res.iterrows()):
             with cols_mod[idx % len(cols_mod)]:
                 st.markdown(
                     f"""
@@ -503,7 +534,7 @@ with tab_evol:
             .head(8)
         )
         cols_sem = st.columns(4)
-        for idx, row in sem_res.iterrows():
+        for idx, (_, row) in enumerate(sem_res.iterrows()):
             with cols_sem[idx % 4]:
                 st.markdown(
                     f"""
@@ -576,7 +607,7 @@ with tab_perf:
 
     if not resumo_mod.empty:
         cols_pm = st.columns(min(3, max(1, len(resumo_mod))))
-        for idx, r in resumo_mod.iterrows():
+        for idx, (_, r) in enumerate(resumo_mod.iterrows()):
             with cols_pm[idx % len(cols_pm)]:
                 cad_txt = (
                     f"Mín {r['cad_min']:.0f} · Méd {r['cad_media']:.0f} · Máx {r['cad_max']:.0f} rpm"
@@ -608,9 +639,6 @@ with tab_comp:
         horizontal=True,
     )
 
-    # --------------------------------------------------------------------------
-    # MODO A: COMPARAR DOIS PERÍODOS
-    # --------------------------------------------------------------------------
     if modo_comp == "Comparar dois períodos":
         data_min_db = df_base_mod["data"].min()
         data_max_db = df_base_mod["data"].max()
@@ -711,9 +739,6 @@ with tab_comp:
         n4.metric("Cadência Méd.", fmt_val(a_cad, " rpm", 0), fmt_delta(a_cad, b_cad, " rpm", 0))
         n4.caption(f"Período B: {fmt_val(b_cad, ' rpm', 0)}")
 
-    # --------------------------------------------------------------------------
-    # MODO B: 1 ÚNICO TREINO VS MESMO TRAJETO
-    # --------------------------------------------------------------------------
     else:
         if df_base_mod.empty:
             st.info("Nenhum treino disponível para seleção.")
@@ -742,7 +767,6 @@ with tab_comp:
 
             treino = df_base_mod.loc[idx_sel]
 
-            # Filtrar ocorrências ANTERIORES no mesmo trajeto
             anteriores = df_base_mod[
                 (df_base_mod["data_hora_sp"] < treino["data_hora_sp"])
                 & (df_base_mod["modalidade"] == treino["modalidade"])
@@ -781,7 +805,6 @@ with tab_comp:
                 f"Modalidade: {treino['modalidade']} · Cadência média: {cad_t_txt} · Carga: {carga_t_txt}"
             )
 
-            # Diagnóstico de evolução vs histórico do mesmo trajeto
             veredito, detalhes_evo = avaliar_evolucao_treino(treino, mesmo_trajeto)
 
             st.subheader("Evolução vs. histórico no mesmo trajeto")
