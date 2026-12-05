@@ -1,13 +1,10 @@
 """
 exportar_dados_web.py
-Exporta 100% do histórico do banco Neon PostgreSQL (Strava + Garmin + Saúde + Relaxmedic)
-para docs/dados.json, alimentando o app mobile Treinador Virtual no GitHub Pages.
+Exporta 100% do histórico do banco Neon PostgreSQL (treinos_sessoes,
+garmin_atividades, garmin_saude_diaria, composicao_corporal) para docs/dados.json.
 
-Uso no GitHub Actions ou local:
+Uso:
   DATABASE_URL="postgresql://..." python exportar_dados_web.py
-
-Requisitos:
-  pip install psycopg2-binary
 """
 
 import json
@@ -16,27 +13,21 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
-try:
-    import psycopg2
-    import psycopg2.extras
-except ImportError:
-    raise SystemExit("Instale psycopg2-binary: pip install psycopg2-binary")
-
-
-# ==============================================================================
-# CONFIGURAÇÃO (ajuste os nomes das tabelas caso estejam diferentes no seu Neon)
-# ==============================================================================
 OUTPUT_PATH = Path("docs/dados.json")
 FTP_PADRAO = 210
 FC_MAX = 197
 FC_REPOUSO = 54
 
-TABLES = {
-    "strava": os.getenv("TABLE_STRAVA", "treinos_strava"),
-    "garmin_atividades": os.getenv("TABLE_GARMIN_ATIV", "atividades_garmin"),
-    "garmin_saude": os.getenv("TABLE_GARMIN_SAUDE", "saude_garmin"),
-    "composicao": os.getenv("TABLE_COMPOSICAO", "composicao_corporal"),
-}
+
+def get_db_connection(db_url: str):
+    try:
+        import psycopg
+        from psycopg.rows import dict_row
+        return "psycopg", psycopg.connect(db_url, row_factory=dict_row)
+    except ImportError:
+        import psycopg2
+        import psycopg2.extras
+        return "psycopg2", psycopg2.connect(db_url, cursor_factory=psycopg2.extras.RealDictCursor)
 
 
 def to_float(v):
@@ -67,13 +58,23 @@ def fmt_date(v):
     return s[:10] if s else None
 
 
-def fetch_table_safe(cur, sql):
+def fetch_all_safe(conn, sql: str):
     try:
-        cur.execute(sql)
-        return [dict(r) for r in cur.fetchall()]
+        with conn.cursor() as cur:
+            cur.execute(sql)
+            rows = cur.fetchall()
+            if not rows:
+                return []
+            if isinstance(rows[0], dict):
+                return [dict(r) for r in rows]
+            cols = [desc[0] for desc in cur.description]
+            return [dict(zip(cols, r)) for r in rows]
     except Exception as exc:
-        print(f"[AVISO] Falha ao consultar tabela ({exc}). Continuando...")
-        cur.connection.rollback()
+        print(f"[AVISO] Erro na query: {exc}")
+        try:
+            conn.rollback()
+        except Exception:
+            pass
         return []
 
 
@@ -113,11 +114,6 @@ def estimar_tss(dur_min, pot_np, pot_med, fc_med, ftp=FTP_PADRAO):
 
 
 def deduplicar_atividades(atividades):
-    """
-    Ordena priorizando Garmin sobre Strava.
-    Marca duplicatas quando há mesma data, diferença de horário <= 20 min
-    e duração semelhante (diferença <= 12% ou <= 5 min).
-    """
     prioridade = {"garmin": 0, "strava": 1}
     ordenadas = sorted(
         atividades,
@@ -133,7 +129,7 @@ def deduplicar_atividades(atividades):
         except Exception:
             pass
 
-        duplicada_de = None
+        duplicada = False
         for prev in aceitas:
             if prev["data"] != item["data"]:
                 continue
@@ -147,19 +143,14 @@ def deduplicar_atividades(atividades):
                 hora_ok = abs((dt_item - prev["_dt"]).total_seconds()) <= 20 * 60
 
             if dur_ok and hora_ok:
-                # Se a nova for Garmin e a anterior Strava, promove Garmin
                 if item["fonte"] == "garmin" and prev["fonte"] == "strava":
                     prev["duplicata"] = True
-                    item["duplicata"] = False
-                    # Aproveita elevação/distância virtual do MyWhoosh se Garmin não tiver elevação
-                    if not item.get("elevacao_m") and prev.get("elevacao_m"):
-                        item["elevacao_virtual_m"] = prev["elevacao_m"]
-                    duplicada_de = None
+                    duplicada = False
                 else:
-                    duplicada_de = prev["id"]
+                    duplicada = True
                 break
 
-        item["duplicata"] = duplicada_de is not None
+        item["duplicata"] = duplicada
         item["_dt"] = dt_item
         aceitas.append(item)
 
@@ -170,7 +161,6 @@ def deduplicar_atividades(atividades):
 
 
 def calcular_pmc(atividades_dedup):
-    """Calcula série diária de CTL (42d), ATL (7d) e TSB dos últimos 120 dias."""
     carga_por_dia = {}
     for a in atividades_dedup:
         if a.get("duplicata"):
@@ -181,7 +171,7 @@ def calcular_pmc(atividades_dedup):
         carga_por_dia[d] = carga_por_dia.get(d, 0.0) + (a.get("tss") or 0.0)
 
     if not carga_por_dia:
-        return [], {"ctl": 0, "atl": 0, "tsb": 0}
+        return [], {"ctl": 0.0, "atl": 0.0, "tsb": 0.0}
 
     datas = sorted(carga_por_dia.keys())
     inicio = datetime.strptime(datas[0], "%Y-%m-%d").date()
@@ -205,81 +195,122 @@ def calcular_pmc(atividades_dedup):
         })
         atual += timedelta(days=1)
 
-    ultimo = serie[-1] if serie else {"ctl": 0, "atl": 0, "tsb": 0}
+    ultimo = serie[-1]
     return serie[-120:], {"ctl": ultimo["ctl"], "atl": ultimo["atl"], "tsb": ultimo["tsb"]}
 
 
 def main():
-    db_url = os.getenv("DATABASE_URL")
+    db_url = os.getenv("DATABASE_URL", "").strip().strip('"').strip("'")
     if not db_url:
-        raise SystemExit("Defina a variável de ambiente DATABASE_URL com a string do Neon.")
+        raise SystemExit("Defina a variável de ambiente DATABASE_URL.")
 
-    conn = psycopg2.connect(db_url)
-    cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+    _, conn = get_db_connection(db_url)
 
-    # 1) Atividades Garmin
-    rows_garmin = fetch_table_safe(
-        cur,
-        f"""
-        SELECT id_garmin, data_hora, modalidade, nome_atividade,
-               duracao_min, distancia_km, ganho_elev_m,
-               fc_media, fc_max, potencia_media_w, potencia_np_w, potencia_max_w,
-               cadencia_media_rpm, calorias_kcal, training_load_garmin,
-               aerobic_training_effect, anaerobic_training_effect, vo2max_estimado
-        FROM {TABLES['garmin_atividades']}
-        ORDER BY data_hora DESC
+    rows_strava = fetch_all_safe(
+        conn,
+        """
+        SELECT
+            id_externo,
+            data_hora_inicio AT TIME ZONE 'America/Sao_Paulo' AS data_hora,
+            modalidade,
+            nome_atividade,
+            ROUND(COALESCE(duracao_seg, 0) / 60.0, 1) AS duracao_min,
+            ROUND(COALESCE(distancia_m, 0) / 1000.0, 2) AS distancia_km,
+            ganho_elev_m,
+            potencia_media_w,
+            potencia_np_w,
+            fc_media,
+            fc_max,
+            cadencia_media_rpm,
+            carga_treino
+        FROM treinos_sessoes
+        ORDER BY data_hora_inicio DESC
         """,
     )
 
-    # 2) Atividades Strava (100% do histórico)
-    rows_strava = fetch_table_safe(
-        cur,
-        f"""
-        SELECT id_externo, data_hora, modalidade, nome_atividade,
-               duracao_min, distancia_km, ganho_elev_m,
-               potencia_media_w, potencia_np_w, fc_media, fc_max,
-               cadencia_media_rpm, carga_treino
-        FROM {TABLES['strava']}
-        ORDER BY data_hora DESC
+    rows_garmin = fetch_all_safe(
+        conn,
+        """
+        SELECT
+            id_garmin,
+            data_hora_inicio AT TIME ZONE 'America/Sao_Paulo' AS data_hora,
+            modalidade,
+            nome_atividade,
+            ROUND(COALESCE(duracao_seg, 0) / 60.0, 1) AS duracao_min,
+            ROUND(COALESCE(distancia_m, 0) / 1000.0, 2) AS distancia_km,
+            ganho_elev_m,
+            fc_media,
+            fc_max,
+            potencia_media_w,
+            potencia_np_w,
+            potencia_max_w,
+            cadencia_media_rpm,
+            calorias_kcal,
+            training_load_garmin,
+            aerobic_training_effect,
+            anaerobic_training_effect,
+            vo2max_estimado
+        FROM garmin_atividades
+        ORDER BY data_hora_inicio DESC
         """,
     )
 
-    # 3) Saúde Garmin
-    rows_saude = fetch_table_safe(
-        cur,
-        f"""
-        SELECT data, sono_total_min, sono_horas, sono_profundo_min, sono_leve_min,
-               sono_rem_min, sono_score, training_readiness_score, training_readiness_nivel,
-               hrv_ultima_noite_ms, hrv_media_ms, hrv_status,
-               body_battery_max, body_battery_min, estresse_medio,
-               fc_repouso_bpm, vo2max_ciclismo
-        FROM {TABLES['garmin_saude']}
+    rows_saude = fetch_all_safe(
+        conn,
+        """
+        SELECT
+            data::text AS data,
+            sono_total_min,
+            ROUND(COALESCE(sono_total_min, 0) / 60.0, 2) AS sono_horas,
+            sono_profundo_min,
+            sono_rem_min,
+            sono_score,
+            training_readiness_score,
+            training_readiness_nivel,
+            hrv_ultima_noite_ms,
+            hrv_media_ms,
+            hrv_status,
+            body_battery_max,
+            body_battery_min,
+            estresse_medio,
+            fc_repouso_bpm,
+            vo2max_ciclismo
+        FROM garmin_saude_diaria
         ORDER BY data DESC
         """,
     )
 
-    # 4) Composição Corporal (Relaxmedic)
-    rows_comp = fetch_table_safe(
-        cur,
-        f"""
-        SELECT data_hora_medicao, origem, pontuacao_corporal, peso_kg, peso_alvo_kg,
-               gordura_corporal_kg, gordura_corporal_pct,
-               musculo_esqueletico_kg, musculo_esqueletico_pct,
-               massa_muscular_kg, massa_muscular_pct,
-               agua_corporal_pct, imc, grau_gordura_visceral,
-               taxa_metabolica_basal_kcal, idade_corporal
-        FROM {TABLES['composicao']}
+    rows_comp = fetch_all_safe(
+        conn,
+        """
+        SELECT
+            data_hora_medicao AT TIME ZONE 'America/Sao_Paulo' AS data_hora,
+            origem,
+            pontuacao_corporal,
+            peso_kg,
+            peso_alvo_kg,
+            gordura_corporal_kg,
+            gordura_corporal_pct,
+            musculo_esqueletico_kg,
+            massa_muscular_kg,
+            agua_corporal_pct,
+            imc,
+            grau_gordura_visceral,
+            taxa_metabolica_basal_kcal,
+            idade_corporal
+        FROM composicao_corporal
         ORDER BY data_hora_medicao DESC
         """,
     )
 
-    cur.close()
     conn.close()
 
     atividades = []
 
     for r in rows_garmin:
         dh = fmt_dt(r.get("data_hora"))
+        if not dh:
+            continue
         dur = to_float(r.get("duracao_min")) or 0.0
         dist = to_float(r.get("distancia_km")) or 0.0
         pot = to_float(r.get("potencia_media_w"))
@@ -293,7 +324,7 @@ def main():
             "id": f"g_{r.get('id_garmin')}",
             "fonte": "garmin",
             "data_hora": dh,
-            "data": dh[:10] if dh else None,
+            "data": dh[:10],
             "modalidade": normalizar_modalidade(r.get("modalidade"), r.get("nome_atividade")),
             "modalidade_raw": r.get("modalidade"),
             "nome": (r.get("nome_atividade") or "Treino Garmin").strip(),
@@ -318,6 +349,8 @@ def main():
 
     for r in rows_strava:
         dh = fmt_dt(r.get("data_hora"))
+        if not dh:
+            continue
         dur = to_float(r.get("duracao_min")) or 0.0
         if dur < 1.0:
             continue
@@ -333,7 +366,7 @@ def main():
             "id": f"s_{r.get('id_externo')}",
             "fonte": "strava",
             "data_hora": dh,
-            "data": dh[:10] if dh else None,
+            "data": dh[:10],
             "modalidade": normalizar_modalidade(r.get("modalidade"), r.get("nome_atividade")),
             "modalidade_raw": r.get("modalidade"),
             "nome": (r.get("nome_atividade") or "Atividade Strava").strip(),
@@ -385,9 +418,12 @@ def main():
 
     composicao = []
     for r in rows_comp:
+        d = fmt_date(r.get("data_hora"))
+        if not d:
+            continue
         composicao.append({
-            "data_hora": fmt_dt(r.get("data_hora_medicao")),
-            "data": fmt_date(r.get("data_hora_medicao")),
+            "data_hora": fmt_dt(r.get("data_hora")),
+            "data": d,
             "score": to_float(r.get("pontuacao_corporal")),
             "peso_kg": to_float(r.get("peso_kg")),
             "peso_alvo_kg": to_float(r.get("peso_alvo_kg")),
@@ -420,7 +456,7 @@ def main():
     print(
         f"OK! {OUTPUT_PATH} gerado com {len(atividades)} atividades "
         f"({sum(1 for a in atividades if not a['duplicata'])} únicas), "
-        f"{len(saude)} dias de saúde Garmin e {len(composicao)} medições Relaxmedic."
+        f"{len(saude)} dias saúde Garmin e {len(composicao)} medições Relaxmedic."
     )
 
 
