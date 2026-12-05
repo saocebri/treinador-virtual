@@ -106,6 +106,28 @@
     }
     .btn-primary { background: #0f172a; color: #fff; border-color: #0f172a; }
 
+    .cal-toggle-btn {
+      display: inline-flex; align-items: center; gap: 5px;
+      border: 1px solid var(--line); background: #f8fafc; color: var(--ink);
+      border-radius: 9px; padding: 6px 10px; font-size: 12px; font-weight: 700;
+      cursor: pointer; white-space: nowrap;
+    }
+    .cal-toggle-btn.is-hidden {
+      background: #0f172a; color: #fff; border-color: #0f172a;
+    }
+    .cal-body.collapsed {
+      display: none;
+    }
+    .cal-collapsed-bar {
+      display: none; align-items: center; justify-content: space-between; gap: 8px;
+      background: #f8fafc; border: 1px solid var(--line); border-radius: 12px;
+      padding: 8px 12px; font-size: 12px; color: var(--muted);
+    }
+    .cal-collapsed-bar.active {
+      display: flex;
+    }
+    .cal-collapsed-bar strong { color: var(--ink); }
+
     /* Filters & Calendar Controls */
     .cal-controls {
       display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
@@ -337,30 +359,40 @@
             <select id="yearSelect" class="cal-select"></select>
             <button class="icon-btn" id="nextMonth" aria-label="Próximo mês">›</button>
           </div>
-          <button class="btn-sm" id="jumpLatest">Último</button>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <button class="btn-sm" id="jumpLatest">Último</button>
+            <button class="cal-toggle-btn" id="toggleCalBtn" type="button" aria-expanded="true">Hide</button>
+          </div>
         </div>
 
-        <div class="filter-row" id="sourceFilters">
-          <button class="chip active" data-source="dedup">Unificado (Deduplicado)</button>
-          <button class="chip" data-source="garmin">Só Garmin</button>
-          <button class="chip" data-source="strava">Só Strava</button>
-          <button class="chip" data-source="all">Todas (c/ duplicatas)</button>
+        <div class="cal-collapsed-bar" id="calCollapsedBar">
+          <span>Calendário oculto • Data selecionada: <strong id="collapsedDateLabel">--</strong></span>
+          <button class="btn-sm btn-primary" id="unhideCalInlineBtn" type="button">Unhide</button>
         </div>
 
-        <div class="month-kpi" id="monthKpi"></div>
+        <div class="cal-body" id="calBody">
+          <div class="filter-row" id="sourceFilters">
+            <button class="chip active" data-source="dedup">Unificado (Deduplicado)</button>
+            <button class="chip" data-source="garmin">Só Garmin</button>
+            <button class="chip" data-source="strava">Só Strava</button>
+            <button class="chip" data-source="all">Todas (c/ duplicatas)</button>
+          </div>
 
-        <div class="weekdays">
-          <div>S</div><div>T</div><div>Q</div><div>Q</div><div>S</div><div>S</div><div>D</div>
-        </div>
-        <div class="days-grid" id="calendarGrid"></div>
+          <div class="month-kpi" id="monthKpi"></div>
 
-        <div class="legend">
-          <span><i class="dot dot-road"></i>Road</span>
-          <span><i class="dot dot-gravel"></i>Gravel</span>
-          <span><i class="dot dot-mtb"></i>MTB</span>
-          <span><i class="dot dot-indoor"></i>Indoor</span>
-          <span><i class="dot dot-ebike"></i>E-Bike</span>
-          <span><i class="dot dot-forca"></i>Força</span>
+          <div class="weekdays">
+            <div>S</div><div>T</div><div>Q</div><div>Q</div><div>S</div><div>S</div><div>D</div>
+          </div>
+          <div class="days-grid" id="calendarGrid"></div>
+
+          <div class="legend">
+            <span><i class="dot dot-road"></i>Road</span>
+            <span><i class="dot dot-gravel"></i>Gravel</span>
+            <span><i class="dot dot-mtb"></i>MTB</span>
+            <span><i class="dot dot-indoor"></i>Indoor</span>
+            <span><i class="dot dot-ebike"></i>E-Bike</span>
+            <span><i class="dot dot-forca"></i>Força</span>
+          </div>
         </div>
       </div>
 
@@ -481,8 +513,33 @@ let state = {
   year: 2026,
   month: 11, // 0-indexed (11 = Dez)
   selectedDate: null,
-  selectedId: null
+  selectedId: null,
+  calendarHidden: false
 };
+
+function syncCalendarVisibilityUI() {
+  const body = document.getElementById("calBody");
+  const bar = document.getElementById("calCollapsedBar");
+  const btn = document.getElementById("toggleCalBtn");
+  const lbl = document.getElementById("collapsedDateLabel");
+  if (!body || !bar || !btn) return;
+
+  body.classList.toggle("collapsed", state.calendarHidden);
+  bar.classList.toggle("active", state.calendarHidden);
+  btn.textContent = state.calendarHidden ? "Unhide" : "Hide";
+  btn.classList.toggle("is-hidden", state.calendarHidden);
+  btn.setAttribute("aria-expanded", String(!state.calendarHidden));
+  if (lbl) {
+    lbl.textContent = state.selectedDate
+      ? state.selectedDate.split("-").reverse().join("/")
+      : `${MONTHS_PT[state.month]} ${state.year}`;
+  }
+}
+
+function setCalendarHidden(hidden) {
+  state.calendarHidden = Boolean(hidden);
+  syncCalendarVisibilityUI();
+}
 
 const fmt = (n, dec = 1) => (n === null || n === undefined || isNaN(n)) ? "—" : Number(n).toLocaleString("pt-BR", { minimumFractionDigits: dec, maximumFractionDigits: dec });
 const fmtDur = (min) => {
@@ -834,6 +891,7 @@ function stepWorkout(dir) {
   state.selectedId = target.id;
   document.getElementById("yearSelect").value = state.year;
   document.getElementById("monthSelect").value = state.month;
+  syncCalendarVisibilityUI();
   renderCalendar();
   renderDayDetail();
 }
@@ -994,6 +1052,7 @@ function hydrate(payload, isFallback = false) {
     `Base: ${(DATA.atividades || []).filter(a => !a.duplicata).length} treinos • Sync ${DATA.gerado_em || "--"}`;
   document.getElementById("localNotice").style.display = isFallback ? "flex" : "none";
   initSelectors();
+  syncCalendarVisibilityUI();
   renderCalendar();
   renderDayDetail();
   renderCargaTab();
@@ -1045,6 +1104,8 @@ document.getElementById("nextMonth").onclick = () => {
   renderCalendar();
 };
 document.getElementById("jumpLatest").onclick = () => { initSelectors(); renderCalendar(); renderDayDetail(); };
+document.getElementById("toggleCalBtn").onclick = () => setCalendarHidden(!state.calendarHidden);
+document.getElementById("unhideCalInlineBtn").onclick = () => setCalendarHidden(false);
 document.getElementById("prevWorkoutBtn").onclick = () => stepWorkout(-1);
 document.getElementById("nextWorkoutBtn").onclick = () => stepWorkout(1);
 
