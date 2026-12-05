@@ -142,14 +142,14 @@
 
     /* Calendar Grid */
     .weekdays, .days-grid {
-      display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px;
+      display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px;
       text-align: center;
     }
-    .weekdays div { font-size: 11px; font-weight: 700; color: var(--muted); padding: 4px 0; }
+    .weekdays div { font-size: 11px; font-weight: 700; color: var(--muted); padding: 6px 0; }
     .day-cell {
-      aspect-ratio: 1 / 1; border-radius: 10px; border: 1px solid transparent;
+      min-height: 44px; padding: 4px 2px; border-radius: 11px; border: 1px solid transparent;
       display: flex; flex-direction: column; align-items: center; justify-content: center;
-      font-size: 13px; font-weight: 600; cursor: pointer; position: relative;
+      font-size: 13.5px; font-weight: 600; cursor: pointer; position: relative;
       background: #fff; color: var(--ink);
     }
     .day-cell.empty { background: transparent; cursor: default; }
@@ -596,12 +596,18 @@ function renderDayDetail() {
     <div class="activity-meta">${(act.data_hora || act.data).split(" ")[0].split("-").reverse().join("/")} às ${(act.data_hora || "").split(" ")[1] || "--:--"} • ${act.modalidade.toUpperCase()}</div>
 
     <div class="metrics-grid">
-      <div class="metric-box"><div class="metric-lbl">Distância</div><div class="metric-val">${fmt(act.distancia_km, 2)} km</div><div class="metric-sub">Vel. méd: ${fmt(act.vel_media_kmh, 1)} km/h</div></div>
-      <div class="metric-box"><div class="metric-lbl">Duração</div><div class="metric-val">${fmtDur(act.duracao_min)}</div><div class="metric-sub">Elevação: ${Math.round(act.elevacao_m || 0)} m</div></div>
-      <div class="metric-box"><div class="metric-lbl">Potência Méd / NP</div><div class="metric-val">${act.potencia_media_w ? fmt(act.potencia_media_w,0)+' W' : '—'} / ${act.potencia_np_w ? fmt(act.potencia_np_w,0)+' W' : '—'}</div><div class="metric-sub">IF: ${ifVal ? fmt(ifVal, 2) : '—'} (FTP ${state.ftp}W)</div></div>
-      <div class="metric-box"><div class="metric-lbl">FC Média / Máx</div><div class="metric-val">${act.fc_media ?? '—'} / ${act.fc_max ?? '—'} bpm</div><div class="metric-sub">Eficiência: ${act.eficiencia ? fmt(act.eficiencia, 2)+' W/bpm' : '—'}</div></div>
-      <div class="metric-box"><div class="metric-lbl">TSS Est. / Load Garmin</div><div class="metric-val">${fmt(tssCalc, 0)} / ${act.training_load ? fmt(act.training_load, 1) : '—'}</div><div class="metric-sub">TE Aer/Ana: ${act.te_aerobico ?? '—'} / ${act.te_anaerobico ?? '—'}</div></div>
-      <div class="metric-box"><div class="metric-lbl">Cadência / Calorias</div><div class="metric-val">${act.cadencia_rpm ? fmt(act.cadencia_rpm, 0)+' rpm' : '—'}</div><div class="metric-sub">${act.calorias ? act.calorias+' kcal' : 'Sem calorias'}</div></div>
+      <div class="metric-box"><div class="metric-lbl">Distância</div><div class="metric-val">${fmt(act.distancia_km, 2)} km</div><div class="metric-sub">Total percorrido</div></div>
+      <div class="metric-box"><div class="metric-lbl">Vel. Média</div><div class="metric-val">${fmt(act.vel_media_kmh, 1)} km/h</div><div class="metric-sub">Ritmo médio</div></div>
+      <div class="metric-box"><div class="metric-lbl">Elevação Acum.</div><div class="metric-val">${Math.round(act.elevacao_m || 0).toLocaleString("pt-BR")} m</div><div class="metric-sub">Altitude ganha</div></div>
+      <div class="metric-box"><div class="metric-lbl">Duração</div><div class="metric-val">${fmtDur(act.duracao_min)}</div><div class="metric-sub">${fmt(act.duracao_min, 1)} min</div></div>
+      <div class="metric-box"><div class="metric-lbl">Potência Média</div><div class="metric-val">${act.potencia_media_w ? fmt(act.potencia_media_w, 0) + ' W' : '—'}</div><div class="metric-sub">NP: ${act.potencia_np_w ? fmt(act.potencia_np_w, 0) + ' W' : '—'}</div></div>
+      <div class="metric-box"><div class="metric-lbl">Intensidade (IF)</div><div class="metric-val">${ifVal ? fmt(ifVal, 2) : '—'}</div><div class="metric-sub">Ref. FTP ${state.ftp} W</div></div>
+      <div class="metric-box"><div class="metric-lbl">FC Média</div><div class="metric-val">${act.fc_media ?? '—'} bpm</div><div class="metric-sub">Máx: ${act.fc_max ?? '—'} bpm</div></div>
+      <div class="metric-box"><div class="metric-lbl">Eficiência</div><div class="metric-val">${act.eficiencia ? fmt(act.eficiencia, 2) + ' W/bpm' : '—'}</div><div class="metric-sub">Potência / FC</div></div>
+      <div class="metric-box"><div class="metric-lbl">TSS Estimado</div><div class="metric-val">${fmt(tssCalc, 0)}</div><div class="metric-sub">Load Garmin: ${act.training_load ? fmt(act.training_load, 1) : '—'}</div></div>
+      <div class="metric-box"><div class="metric-lbl">Training Effect</div><div class="metric-val">${act.te_aerobico ?? '—'} / ${act.te_anaerobico ?? '—'}</div><div class="metric-sub">Aeróbico / Anaer.</div></div>
+      <div class="metric-box"><div class="metric-lbl">Cadência Média</div><div class="metric-val">${act.cadencia_rpm ? fmt(act.cadencia_rpm, 0) + ' rpm' : '—'}</div><div class="metric-sub">Giro do pedal</div></div>
+      <div class="metric-box"><div class="metric-lbl">Calorias</div><div class="metric-val">${act.calorias ? act.calorias + ' kcal' : '—'}</div><div class="metric-sub">Gasto energético</div></div>
     </div>
 
     <div class="coach-box">
