@@ -5,6 +5,12 @@ on:
     - cron: "0 9 * * *"   # 06:00 BRT (09:00 UTC)
     - cron: "0 0 * * *"   # 21:00 BRT (00:00 UTC do dia seguinte)
   workflow_dispatch:
+    inputs:
+      garmin_days:
+        description: "Quantidade de dias para buscar no Garmin (ex: 7 ou 90)"
+        required: false
+        default: "90"
+        type: string
 
 jobs:
   sync:
@@ -36,7 +42,7 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           GARMIN_EMAIL: ${{ secrets.GARMIN_EMAIL }}
           GARMIN_PASSWORD: ${{ secrets.GARMIN_PASSWORD }}
-          GARMIN_DAYS: "7"
+          GARMIN_DAYS: ${{ github.event.inputs.garmin_days || '7' }}
         run: python sync_garmin.py
 
       - name: Export to Google Sheets
