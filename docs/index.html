@@ -203,20 +203,66 @@
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
 
-    /* Coach Insight */
+    /* Coach Insight (placed above metric cards) */
     .coach-box {
       background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
-      color: #f8fafc; border-radius: 14px; padding: 14px; margin-top: 12px;
+      color: #f8fafc; border-radius: 14px; padding: 13px 14px; margin-bottom: 12px;
     }
     .coach-head {
       display: flex; align-items: center; justify-content: space-between;
-      font-size: 12px; font-weight: 800; color: #38bdf8; margin-bottom: 6px;
+      font-size: 11.5px; font-weight: 800; color: #38bdf8; margin-bottom: 5px;
+      letter-spacing: .03em;
     }
     .coach-text { font-size: 13px; color: #e2e8f0; margin: 0; }
     .coach-comp {
-      margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,.12);
+      margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,.12);
       font-size: 11px; color: #94a3b8;
     }
+
+    /* Plus: Zonas de Potência & Frequência Cardíaca */
+    .zones-plus {
+      margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line);
+    }
+    .zones-plus-head {
+      display: flex; justify-content: space-between; align-items: center;
+      gap: 8px; margin-bottom: 10px; flex-wrap: wrap;
+    }
+    .zones-plus-title {
+      font-size: 12px; font-weight: 800; text-transform: uppercase;
+      letter-spacing: .04em; color: var(--ink);
+    }
+    .zones-grid {
+      display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px;
+    }
+    @media (max-width: 620px) {
+      .zones-grid { grid-template-columns: 1fr; }
+    }
+    .zone-card {
+      background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px;
+      padding: 11px 12px;
+    }
+    .zone-card-title {
+      font-size: 13px; font-weight: 800; color: var(--ink);
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .zone-card-sub {
+      font-size: 10.5px; color: var(--muted); margin: 2px 0 9px;
+    }
+    .zone-row {
+      display: grid; grid-template-columns: 28px 1fr 38px 76px;
+      align-items: center; gap: 7px; margin-bottom: 6px; font-size: 11px;
+    }
+    .zone-row:last-child { margin-bottom: 0; }
+    .zone-code { font-weight: 800; color: var(--ink); }
+    .zone-bar-track {
+      height: 10px; background: #e2e8f0; border-radius: 6px; overflow: hidden;
+    }
+    .zone-bar-fill {
+      height: 100%; border-radius: 6px; transition: width .2s ease;
+    }
+    .zone-pct { font-weight: 800; text-align: right; color: var(--ink); }
+    .zone-range { font-size: 10px; color: var(--muted); text-align: right; white-space: nowrap; }
+
 
     /* Charts - strictly isolated height so they never overlap */
     .chart-wrap {
@@ -565,6 +611,146 @@ function buildCoachInsight(act, allActs) {
   return { text: parts.join(" "), comp };
 }
 
+
+function estimatePowerZones(act, ftp) {
+  const pAvg = act.potencia_media_w;
+  const pNp = act.potencia_np_w || pAvg;
+  const pMax = act.potencia_max_w || (pNp ? pNp * 1.45 : null);
+  const w1 = Math.round(ftp * 0.55);
+  const w2 = Math.round(ftp * 0.75);
+  const w3 = Math.round(ftp * 0.90);
+  const w4 = Math.round(ftp * 1.05);
+  const w5 = Math.round(ftp * 1.20);
+  const w6 = Math.round(ftp * 1.50);
+
+  const ranges = [
+    { z: "Z7", label: `>${w6} W`, color: "#4c1d95" },
+    { z: "Z6", label: `${w5 + 1}–${w6} W`, color: "#6d28d9" },
+    { z: "Z5", label: `${w4 + 1}–${w5} W`, color: "#7c3aed" },
+    { z: "Z4", label: `${w3 + 1}–${w4} W`, color: "#8b5cf6" },
+    { z: "Z3", label: `${w2 + 1}–${w3} W`, color: "#a78bfa" },
+    { z: "Z2", label: `${w1 + 1}–${w2} W`, color: "#c4b5fd" },
+    { z: "Z1", label: `0–${w1} W`, color: "#ddd6fe" }
+  ];
+
+  if (!pAvg && !pNp) return { hasData: false, ranges: ranges.map(r => ({ ...r, pct: 0 })) };
+
+  // Distribuição estimada centrada na potência média/NP do treino e FTP selecionado
+  const center = pNp || pAvg;
+  const ratio = center / ftp;
+  let weights;
+  if (ratio < 0.65) {
+    weights = [0, 1, 2, 5, 14, 44, 34];
+  } else if (ratio < 0.80) {
+    weights = [1, 3, 5, 11, 21, 33, 26];
+  } else if (ratio < 0.92) {
+    weights = [1, 4, 12, 34, 28, 13, 8];
+  } else {
+    weights = [3, 9, 26, 36, 15, 7, 4];
+  }
+  if (pMax && pMax > w6 * 1.15) weights[0] = Math.max(weights[0], 2);
+
+  const sum = weights.reduce((a, b) => a + b, 0) || 100;
+  let pcts = weights.map(w => Math.round((w / sum) * 100));
+  const diff = 100 - pcts.reduce((a, b) => a + b, 0);
+  const maxIdx = pcts.indexOf(Math.max(...pcts));
+  pcts[maxIdx] = Math.max(0, pcts[maxIdx] + diff);
+
+  return {
+    hasData: true,
+    ranges: ranges.map((r, i) => ({ ...r, pct: pcts[i] }))
+  };
+}
+
+function estimateHrZones(act) {
+  const fcAvg = act.fc_media;
+  const fcMax = act.fc_max || 185;
+  const z2Min = 130, z2Max = 142, z3Max = 149, z4Max = 158;
+  const ranges = [
+    { z: "Z5", label: `>${z4Max} bpm`, color: "#991b1b" },
+    { z: "Z4", label: `${z3Max + 1}–${z4Max} bpm`, color: "#dc2626" },
+    { z: "Z3", label: `${z2Max + 1}–${z3Max} bpm`, color: "#ef4444" },
+    { z: "Z2", label: `${z2Min}–${z2Max} bpm`, color: "#f87171" },
+    { z: "Z1", label: `0–${z2Min - 1} bpm`, color: "#fca5a5" }
+  ];
+
+  if (!fcAvg) return { hasData: false, ranges: ranges.map(r => ({ ...r, pct: 0 })) };
+
+  let weights;
+  if (fcAvg < z2Min) {
+    weights = [0, 1, 5, 34, 60];
+  } else if (fcAvg <= z2Max) {
+    weights = [0, 1, 7, 52, 40];
+  } else if (fcAvg <= z3Max) {
+    weights = [2, 12, 46, 28, 12];
+  } else if (fcAvg <= z4Max) {
+    weights = [10, 42, 27, 14, 7];
+  } else {
+    weights = [36, 35, 16, 8, 5];
+  }
+  if (fcMax > z4Max + 8) weights[0] = Math.max(weights[0], 3);
+
+  const sum = weights.reduce((a, b) => a + b, 0) || 100;
+  let pcts = weights.map(w => Math.round((w / sum) * 100));
+  const diff = 100 - pcts.reduce((a, b) => a + b, 0);
+  const maxIdx = pcts.indexOf(Math.max(...pcts));
+  pcts[maxIdx] = Math.max(0, pcts[maxIdx] + diff);
+
+  return {
+    hasData: true,
+    ranges: ranges.map((r, i) => ({ ...r, pct: pcts[i] }))
+  };
+}
+
+function renderZonesPlus(act, ftp) {
+  const pz = estimatePowerZones(act, ftp);
+  const hz = estimateHrZones(act);
+  const maxP = Math.max(10, ...pz.ranges.map(x => x.pct));
+  const maxH = Math.max(10, ...hz.ranges.map(x => x.pct));
+
+  const pRows = pz.ranges.map(r => {
+    const widthPct = pz.hasData ? Math.min(100, (r.pct / maxP) * 100) : 0;
+    return `
+      <div class="zone-row">
+        <span class="zone-code">${r.z}</span>
+        <div class="zone-bar-track"><div class="zone-bar-fill" style="width:${widthPct}%;background:${r.color};"></div></div>
+        <span class="zone-pct">${pz.hasData ? r.pct + '%' : '—'}</span>
+        <span class="zone-range">${r.label}</span>
+      </div>`;
+  }).join("");
+
+  const hRows = hz.ranges.map(r => {
+    const widthPct = hz.hasData ? Math.min(100, (r.pct / maxH) * 100) : 0;
+    return `
+      <div class="zone-row">
+        <span class="zone-code">${r.z}</span>
+        <div class="zone-bar-track"><div class="zone-bar-fill" style="width:${widthPct}%;background:${r.color};"></div></div>
+        <span class="zone-pct">${hz.hasData ? r.pct + '%' : '—'}</span>
+        <span class="zone-range">${r.label}</span>
+      </div>`;
+  }).join("");
+
+  return `
+    <div class="zones-plus">
+      <div class="zones-plus-head">
+        <span class="zones-plus-title">Plus • Zonas de Potência & Frequência Cardíaca</span>
+        <span class="badge badge-garmin">Ref. FTP ${ftp} W</span>
+      </div>
+      <div class="zones-grid">
+        <div class="zone-card">
+          <div class="zone-card-title"><span>Zonas de Potência</span><span>${act.potencia_media_w ? fmt(act.potencia_media_w, 0) + ' W méd' : 'Sem W'}</span></div>
+          <div class="zone-card-sub">Estimativa por FTP (${ftp} W) e potência da sessão</div>
+          ${pRows}
+        </div>
+        <div class="zone-card">
+          <div class="zone-card-title"><span>Zonas de FC</span><span>${act.fc_media ? act.fc_media + ' bpm méd' : 'Sem FC'}</span></div>
+          <div class="zone-card-sub">Estimativa por FC média/máxima da sessão</div>
+          ${hRows}
+        </div>
+      </div>
+    </div>`;
+}
+
 function renderDayDetail() {
   const acts = filteredActivities();
   const dayActs = acts.filter(a => a.data === state.selectedDate);
@@ -608,6 +794,12 @@ function renderDayDetail() {
     <div class="activity-name">${act.nome}</div>
     <div class="activity-meta">${(act.data_hora || act.data).split(" ")[0].split("-").reverse().join("/")} às ${(act.data_hora || "").split(" ")[1] || "--:--"} • ${act.modalidade.toUpperCase()}</div>
 
+    <div class="coach-box">
+      <div class="coach-head"><span>COACH INSIGHT • TREINADOR VIRTUAL</span><span>${act.modalidade.toUpperCase()}</span></div>
+      <p class="coach-text">${insight.text}</p>
+      <div class="coach-comp">${insight.comp}</div>
+    </div>
+
     <div class="metrics-grid">
       <div class="metric-box"><div class="metric-lbl">Distância</div><div class="metric-val">${fmt(act.distancia_km, 2)} km</div><div class="metric-sub">Total percorrido</div></div>
       <div class="metric-box"><div class="metric-lbl">Vel. Média</div><div class="metric-val">${fmt(act.vel_media_kmh, 1)} km/h</div><div class="metric-sub">Ritmo médio</div></div>
@@ -623,11 +815,7 @@ function renderDayDetail() {
       <div class="metric-box"><div class="metric-lbl">Calorias</div><div class="metric-val">${act.calorias ? act.calorias + ' kcal' : '—'}</div><div class="metric-sub">Gasto energético</div></div>
     </div>
 
-    <div class="coach-box">
-      <div class="coach-head"><span>COACH INSIGHT • TREINADOR VIRTUAL</span><span>${act.modalidade.toUpperCase()}</span></div>
-      <p class="coach-text">${insight.text}</p>
-      <div class="coach-comp">${insight.comp}</div>
-    </div>
+    ${renderZonesPlus(act, state.ftp)}
   `;
 }
 
