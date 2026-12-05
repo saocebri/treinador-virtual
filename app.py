@@ -251,6 +251,7 @@ def trigger_github_sync() -> tuple[bool, str]:
 def discover_gemini_models(api_key: str) -> list[str]:
     if not api_key:
         return []
+    blocked_tokens = ("tts", "audio", "image", "imagen", "veo", "embedding", "live", "aqa")
     try:
         r_list = requests.get(
             f"https://generativelanguage.googleapis.com/v1beta/models?key={api_key}",
@@ -262,7 +263,8 @@ def discover_gemini_models(api_key: str) -> list[str]:
                 methods = m.get("supportedGenerationMethods", [])
                 if "generateContent" in methods:
                     raw_name = str(m.get("name", "")).replace("models/", "").strip()
-                    if raw_name and raw_name not in found:
+                    low = raw_name.lower()
+                    if raw_name and not any(tok in low for tok in blocked_tokens) and raw_name not in found:
                         found.append(raw_name)
             return found
     except Exception:
@@ -277,7 +279,6 @@ def call_gemini_text(prompt: str, api_key: str) -> tuple[bool, str]:
     preferred_models = [
         "gemini-2.5-flash",
         "gemini-2.5-flash-lite",
-        "gemini-3.5",
     ]
     discovered = discover_gemini_models(api_key)
     candidates = [m for m in preferred_models if not discovered or m in discovered] + [
@@ -310,7 +311,7 @@ def call_gemini_text(prompt: str, api_key: str) -> tuple[bool, str]:
         except Exception as exc:
             last_err = f"[{model_name}] {exc}"
 
-    return False, last_err or "Nenhum modelo Gemini respondeu com sucesso."
+    return False, last_err or "Nenhum modelo Gemini de texto respondeu com sucesso."
 
 
 def fmt_val(val: float | None, suffix: str = "", dec: int = 0, fallback: str = "—") -> str:
