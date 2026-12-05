@@ -442,23 +442,28 @@ function filteredActivities() {
 }
 
 function initSelectors() {
-  const years = [...new Set((DATA.atividades || []).map(a => Number((a.data || "").slice(0, 4))).filter(Boolean))].sort((a,b) => b - a);
-  if (!years.length) years.push(new Date().getFullYear());
+  const yearsSet = new Set((DATA.atividades || []).map(a => Number((a.data || "").slice(0, 4))).filter(Boolean));
+  yearsSet.add(2026);
+  const years = [...yearsSet].sort((a,b) => b - a);
   const ySel = document.getElementById("yearSelect");
   ySel.innerHTML = years.map(y => `<option value="${y}">${y}</option>`).join("");
   const mSel = document.getElementById("monthSelect");
   mSel.innerHTML = MONTHS_PT.map((m, i) => `<option value="${i}">${m}</option>`).join("");
 
-  const latest = filteredActivities()[0];
+  const latest = filteredActivities()[0] || (DATA.atividades || [])[0];
   if (latest && latest.data) {
     const [y, m] = latest.data.split("-").map(Number);
-    state.year = y;
-    state.month = m - 1;
+    state.year = y || 2026;
+    state.month = (m || 12) - 1;
     state.selectedDate = latest.data;
     state.selectedId = latest.id;
+  } else {
+    state.year = 2026;
+    state.month = 11;
+    state.selectedDate = "2026-12-05";
   }
-  ySel.value = state.year;
-  mSel.value = state.month;
+  ySel.value = String(state.year);
+  mSel.value = String(state.month);
 }
 
 function renderCalendar() {
