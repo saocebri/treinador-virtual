@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#0f172a" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <title>Treinador Virtual • Eduardo</title>
   <style>
     :root {
@@ -836,7 +836,6 @@ function estimateHrZones(act) {
 function renderZonesPlus(act, ftp) {
   const pw = getEffectivePower(act);
   const hr = getEffectiveHr(act);
-  const cal = getEffectiveCalories(act, pw, hr);
   const pz = estimatePowerZones(act, ftp);
   const hz = estimateHrZones(act);
   const maxP = Math.max(10, ...pz.ranges.map(x => x.pct));
@@ -948,6 +947,7 @@ function renderDayDetail() {
 
   const pw = getEffectivePower(act);
   const hr = getEffectiveHr(act);
+  const cal = getEffectiveCalories(act, pw, hr);
   const pRef = pw.np || pw.avg;
   const efCalc = (pRef && hr.avg) ? (pRef / hr.avg) : act.eficiencia;
   const ifVal = pRef ? (pRef / state.ftp) : null;
