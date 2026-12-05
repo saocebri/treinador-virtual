@@ -35,30 +35,36 @@ def apply_theme_css(theme_name: str) -> None:
             "secondary_bg": "#161b22",
             "text": "#f0f6fc",
             "muted": "#9ba3af",
-            "border": "rgba(240, 246, 252, 0.14)",
-            "accent": "#fc4c02",
-            "ai_bg": "rgba(56, 189, 248, 0.10)",
-            "ai_border": "rgba(56, 189, 248, 0.35)",
+            "border": "rgba(240, 246, 252, 0.16)",
+            "accent": "#38bdf8",
+            "ai_bg": "#132337",
+            "ai_border": "#38bdf8",
+            "chat_user_bg": "#1f2937",
+            "chat_bot_bg": "#161b22",
         },
         "Strava Dark": {
             "bg": "#121212",
             "secondary_bg": "#1e1e1e",
-            "text": "#ffffff",
-            "muted": "#b0b0b0",
-            "border": "rgba(252, 76, 2, 0.28)",
+            "text": "#f8fafc",
+            "muted": "#a1a1aa",
+            "border": "rgba(252, 76, 2, 0.32)",
             "accent": "#fc4c02",
-            "ai_bg": "rgba(252, 76, 2, 0.10)",
-            "ai_border": "rgba(252, 76, 2, 0.38)",
+            "ai_bg": "#261712",
+            "ai_border": "#fc4c02",
+            "chat_user_bg": "#27272a",
+            "chat_bot_bg": "#18181b",
         },
         "Garmin Dark Blue": {
             "bg": "#0b1320",
-            "secondary_bg": "#111d30",
-            "text": "#e6f1ff",
+            "secondary_bg": "#132238",
+            "text": "#f1f5f9",
             "muted": "#94a3b8",
-            "border": "rgba(0, 124, 195, 0.30)",
-            "accent": "#007cc3",
-            "ai_bg": "rgba(0, 124, 195, 0.14)",
-            "ai_border": "rgba(0, 124, 195, 0.42)",
+            "border": "rgba(14, 165, 233, 0.30)",
+            "accent": "#0ea5e9",
+            "ai_bg": "#0f2942",
+            "ai_border": "#38bdf8",
+            "chat_user_bg": "#1e293b",
+            "chat_bot_bg": "#132238",
         },
         "Claro (Clean)": {
             "bg": "#ffffff",
@@ -67,15 +73,20 @@ def apply_theme_css(theme_name: str) -> None:
             "muted": "#475569",
             "border": "rgba(15, 23, 42, 0.14)",
             "accent": "#fc4c02",
-            "ai_bg": "rgba(37, 99, 235, 0.07)",
-            "ai_border": "rgba(37, 99, 235, 0.25)",
+            "ai_bg": "#eff6ff",
+            "ai_border": "#2563eb",
+            "chat_user_bg": "#f1f5f9",
+            "chat_bot_bg": "#ffffff",
         },
     }
     t = themes.get(theme_name, themes["Dark (Padrão Pro)"])
+    is_dark = theme_name != "Claro (Clean)"
+
     st.markdown(
         f"""
         <style>
-            .stApp {{
+            [data-testid="stAppViewContainer"],
+            [data-testid="stHeader"] {{
                 background-color: {t["bg"]};
                 color: {t["text"]};
             }}
@@ -84,8 +95,8 @@ def apply_theme_css(theme_name: str) -> None:
                 padding-bottom: 2.2rem;
                 max-width: 1400px;
             }}
-            h1, h2, h3, p, span, label, div {{
-                color: {t["text"]};
+            h1, h2, h3 {{
+                color: {t["text"]} !important;
             }}
             h1 {{
                 font-size: 1.48rem !important;
@@ -104,6 +115,7 @@ def apply_theme_css(theme_name: str) -> None:
             [data-testid="stMetricValue"] {{
                 font-size: 1.24rem !important;
                 font-weight: 700 !important;
+                color: {t["text"]} !important;
             }}
             [data-testid="stMetricLabel"] {{
                 font-size: 0.76rem !important;
@@ -120,6 +132,7 @@ def apply_theme_css(theme_name: str) -> None:
             }}
             .info-card {{
                 background-color: {t["secondary_bg"]};
+                color: {t["text"]};
                 border: 1px solid {t["border"]};
                 border-radius: 0.65rem;
                 padding: 0.78rem 0.92rem;
@@ -128,14 +141,16 @@ def apply_theme_css(theme_name: str) -> None:
             .info-card-title {{
                 font-size: 0.96rem;
                 font-weight: 700;
+                color: {t["text"]};
                 margin-bottom: 0.25rem;
             }}
             .info-card-sub {{
-                font-size: 0.79rem;
+                font-size: 0.80rem;
                 color: {t["muted"]};
             }}
             .feed-card {{
                 background-color: {t["secondary_bg"]};
+                color: {t["text"]};
                 border: 1px solid {t["border"]};
                 border-left: 4px solid #fc4c02;
                 border-radius: 0.65rem;
@@ -143,19 +158,21 @@ def apply_theme_css(theme_name: str) -> None:
                 margin-bottom: 0.65rem;
             }}
             .feed-card-garmin {{
-                border-left-color: #007cc3;
+                border-left-color: #0ea5e9;
             }}
             .ai-box {{
                 background-color: {t["ai_bg"]};
+                color: {t["text"]};
                 border: 1px solid {t["ai_border"]};
                 border-radius: 0.55rem;
-                padding: 0.72rem 0.88rem;
+                padding: 0.75rem 0.9rem;
                 margin-top: 0.45rem;
                 font-size: 0.88rem;
-                line-height: 1.45;
+                line-height: 1.48;
             }}
             .bio-header-box {{
                 background-color: {t["secondary_bg"]};
+                color: {t["text"]};
                 border: 1px solid {t["border"]};
                 border-left: 4px solid {t["accent"]};
                 border-radius: 0.65rem;
@@ -169,12 +186,13 @@ def apply_theme_css(theme_name: str) -> None:
                 display: flex;
                 justify-content: space-between;
                 font-size: 0.82rem;
+                color: {t["text"]};
                 margin-bottom: 0.14rem;
             }}
             .zone-track {{
                 width: 100%;
                 height: 12px;
-                background-color: rgba(128, 128, 128, 0.22);
+                background-color: rgba(148, 163, 184, 0.25);
                 border-radius: 4px;
                 overflow: hidden;
             }}
@@ -184,9 +202,16 @@ def apply_theme_css(theme_name: str) -> None:
             }}
             .stTabs [data-baseweb="tab"] {{
                 font-size: 0.84rem;
+                color: {t["muted"]};
                 padding-top: 0.35rem;
                 padding-bottom: 0.35rem;
             }}
+            .stTabs [aria-selected="true"] {{
+                color: {t["text"]} !important;
+                font-weight: 600;
+            }}
+            {"[data-testid='stChatMessage'] { background-color: " + t["chat_bot_bg"] + "; border: 1px solid " + t["border"] + "; border-radius: 0.65rem; color: " + t["text"] + "; }" if is_dark else ""}
+            {"[data-testid='stChatInput'] textarea { background-color: " + t["secondary_bg"] + " !important; color: " + t["text"] + " !important; }" if is_dark else ""}
         </style>
         """,
         unsafe_allow_html=True,
@@ -225,14 +250,14 @@ def trigger_github_sync() -> tuple[bool, str]:
 def call_gemini_text(prompt: str, api_key: str) -> tuple[bool, str]:
     if not api_key:
         return False, "Chave GEMINI_API_KEY ausente."
-    models = ["gemini-2.5-flash", "gemini-2.0-flash"]
+    models = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash-lite"]
     last_err = ""
     for model_name in models:
         try:
             r = requests.post(
                 f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}",
                 json={"contents": [{"parts": [{"text": prompt}]}]},
-                timeout=18,
+                timeout=20,
             )
             if r.status_code == 200:
                 data = r.json()
@@ -246,9 +271,9 @@ def call_gemini_text(prompt: str, api_key: str) -> tuple[bool, str]:
                 if txt:
                     return True, txt
             else:
-                last_err = f"HTTP {r.status_code}: {r.text[:160]}"
+                last_err = f"[{model_name}] HTTP {r.status_code}: {r.text[:160]}"
         except Exception as exc:
-            last_err = str(exc)
+            last_err = f"[{model_name}] {exc}"
     return False, last_err or "Falha desconhecida ao consultar Gemini."
 
 
@@ -896,7 +921,6 @@ def render_activity_detail_view(
 
 
 def comparar_com_ultimo_treino(row: pd.Series, prev_row: pd.Series | None) -> tuple[str, str]:
-    """Compara a sessão atual contra o treino anterior da mesma modalidade e retorna (selo, resumo_fatos)."""
     if prev_row is None or prev_row.empty:
         return (
             "🆕 Primeira sessão registrada nesta modalidade",
@@ -987,7 +1011,6 @@ def gerar_comentario_feed_cached(
         if ok:
             return resp_txt
 
-    # Fallback local direto com incentivo ou puxão de orelha
     if "EVOLUIU" in selo_evo:
         abertura = f"**Treino muito bom! Você evoluiu em relação ao último.** {resumo_evo}."
         fechamento = "Excelente resposta fisiológica — continue sustentando essa consistência sem pular a recuperação."
@@ -1070,7 +1093,6 @@ if df.empty and df_garmin_saude.empty and df_garmin_ativ.empty and df_comp.empty
     st.warning("Nenhum dado encontrado no banco.")
     st.stop()
 
-# Barra de filtros global
 f1, f2, f3, f4 = st.columns([1.8, 2.7, 2.0, 1.5])
 periodo_map = {
     "Últimos 14 dias": 14,
@@ -1138,9 +1160,6 @@ peso_atual_wkg = (
     )
 )
 
-# ==============================================================================
-# NAVEGAÇÃO PRINCIPAL HÍBRIDA (7 ABAS — SEM COMPARATIVOS, COM CHATBOT IA)
-# ==============================================================================
 (
     tab_visao,
     tab_feed,
@@ -1161,9 +1180,6 @@ peso_atual_wkg = (
     ]
 )
 
-# ==============================================================================
-# ABA 1: VISÃO GERAL & ESSENCIAIS
-# ==============================================================================
 with tab_visao:
     st.subheader("Essenciais do Dia · Carga, Recuperação e Composição")
     load_df = compute_load_series(df)
@@ -1262,10 +1278,6 @@ with tab_visao:
                 height=220,
             )
 
-
-# ==============================================================================
-# ABA 2: FEED DE ATIVIDADES (EVOLUÇÃO VS ÚLTIMO + INCENTIVO / PUXÃO DE ORELHA)
-# ==============================================================================
 with tab_feed:
     st.subheader("Feed de Atividades — Evolução vs. Último Treino")
     gemini_key = get_secret_or_env("GEMINI_API_KEY")
@@ -1311,7 +1323,6 @@ with tab_feed:
         if not base_feed.empty and "data_hora_sp" in base_feed.columns:
             base_feed = base_feed.sort_values("data_hora_sp", ascending=False).reset_index(drop=True)
 
-    # Aplica filtros de modalidade/busca no feed mantendo histórico completo para achar o treino anterior
     feed_visivel = base_feed.copy()
     if not feed_visivel.empty and modalidades_sel:
         feed_visivel = feed_visivel[feed_visivel["modalidade"].isin(modalidades_sel)]
@@ -1333,7 +1344,6 @@ with tab_feed:
             badge = "🔵 Garmin" if is_garmin else "🟠 Strava"
             dt_str = r_act["data_hora_sp"].strftime("%d/%m/%Y · %H:%M") if pd.notna(r_act.get("data_hora_sp")) else ""
 
-            # Busca o treino imediatamente anterior na mesma modalidade e mesma fonte
             anteriores_mesma_mod = base_feed[
                 (base_feed["data_hora_sp"] < r_act["data_hora_sp"])
                 & (base_feed["modalidade"] == r_act["modalidade"])
@@ -1397,10 +1407,6 @@ with tab_feed:
             )
             st.markdown("<br>", unsafe_allow_html=True)
 
-
-# ==============================================================================
-# ABA 3: ATIVIDADES STRAVA (PADRÃO GARMIN)
-# ==============================================================================
 with tab_strava:
     render_activity_detail_view(
         df_source=df_filt,
@@ -1411,10 +1417,6 @@ with tab_strava:
         peso_wkg=peso_atual_wkg,
     )
 
-
-# ==============================================================================
-# ABA 4: ATIVIDADES GARMIN (PADRÃO GARMIN)
-# ==============================================================================
 with tab_garmin_ativ:
     render_activity_detail_view(
         df_source=df_ga_filt,
@@ -1425,10 +1427,6 @@ with tab_garmin_ativ:
         peso_wkg=peso_atual_wkg,
     )
 
-
-# ==============================================================================
-# ABA 5: SAÚDE & SONO (GARMIN FORERUNNER 965)
-# ==============================================================================
 with tab_saude:
     st.subheader("💤 Saúde & Recuperação — Garmin Connect")
     if df_garmin_saude.empty:
@@ -1564,10 +1562,6 @@ with tab_saude:
             height=280,
         )
 
-
-# ==============================================================================
-# ABA 6: COMPOSIÇÃO CORPORAL (LAYOUT RELAXMEDIC + COMPARATIVOS)
-# ==============================================================================
 with tab_bio:
     st.subheader("🧬 Composição Corporal — Relatório Relaxmedic")
     if df_comp.empty:
@@ -1597,12 +1591,12 @@ with tab_bio:
         st.markdown(
             f"""
             <div class="bio-header-box">
-                <strong>Relatório de análise de composição corporal · Relaxmedic</strong><br>
-                <span class="info-card-sub">
+                <div class="info-card-title">Relatório de análise de composição corporal · Relaxmedic</div>
+                <div class="info-card-sub">
                     ID: Eduardo · Sexo: Masculino · Idade: 47 · Altura: 178 cm ·
                     Medição: <strong>{m_curr['data_hora_sp'].strftime('%d/%m/%Y %H:%M')}</strong> ·
                     Pontuação corporal: <strong>{fmt_val(m_curr.get('pontuacao_corporal'), '/100 Pontos', 0)}</strong>
-                </span>
+                </div>
             </div>
             """,
             unsafe_allow_html=True,
@@ -1757,10 +1751,6 @@ with tab_bio:
             height=240,
         )
 
-
-# ==============================================================================
-# ABA 7: TREINADOR IA (CHATBOT CONECTADO AO BANCO NEON)
-# ==============================================================================
 with tab_chat:
     st.subheader("💬 Treinador Virtual IA — Chat com Contexto em Tempo Real")
     gemini_key_chat = get_secret_or_env("GEMINI_API_KEY")
@@ -1779,7 +1769,6 @@ with tab_chat:
             }
         ]
 
-    # Botões de perguntas rápidas
     qb1, qb2, qb3, qb4 = st.columns(4)
     prompt_rapido = None
     if qb1.button("📋 Avaliar último treino", use_container_width=True):
@@ -1803,7 +1792,6 @@ with tab_chat:
         with st.chat_message("user"):
             st.markdown(pergunta_final)
 
-        # Monta contexto resumido em tempo real do banco Neon
         load_chat = compute_load_series(df)
         ctx_linhas = [
             f"Atleta: Carlos Eduardo, 47 anos, 178 cm, FTP ref: {ftp_ref} W, Peso atual: {peso_atual_wkg:.2f} kg."
