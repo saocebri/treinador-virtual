@@ -9,7 +9,7 @@ on:
       garmin_days:
         description: "Quantidade de dias para buscar no Garmin (ex: 7 ou 90)"
         required: false
-        default: "90"
+        default: "7"
         type: string
 
 jobs:
