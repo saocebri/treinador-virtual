@@ -251,11 +251,11 @@ def trigger_github_sync() -> tuple[bool, str]:
 def discover_gemini_models(api_key: str) -> list[str]:
     if not api_key:
         return []
-    blocked_tokens = ("tts", "audio", "image", "imagen", "veo", "embedding", "live", "aqa")
+    blocked_tokens = ("tts", "audio", "image", "imagen", "veo", "embedding", "live", "aqa", "robotics", "computer-use")
     try:
         r_list = requests.get(
             f"https://generativelanguage.googleapis.com/v1beta/models?key={api_key}",
-            timeout=6,
+            timeout=10,
         )
         if r_list.status_code == 200:
             found: list[str] = []
@@ -264,7 +264,11 @@ def discover_gemini_models(api_key: str) -> list[str]:
                 if "generateContent" in methods:
                     raw_name = str(m.get("name", "")).replace("models/", "").strip()
                     low = raw_name.lower()
-                    if raw_name and not any(tok in low for tok in blocked_tokens) and raw_name not in found:
+                    if (
+                        low.startswith("gemini-")
+                        and not any(tok in low for tok in blocked_tokens)
+                        and raw_name not in found
+                    ):
                         found.append(raw_name)
             return found
     except Exception:
@@ -279,6 +283,7 @@ def call_gemini_text(prompt: str, api_key: str) -> tuple[bool, str]:
     preferred_models = [
         "gemini-2.5-flash",
         "gemini-2.5-flash-lite",
+        "gemini-2.5-pro",
     ]
     discovered = discover_gemini_models(api_key)
     candidates = [m for m in preferred_models if not discovered or m in discovered] + [
@@ -293,7 +298,7 @@ def call_gemini_text(prompt: str, api_key: str) -> tuple[bool, str]:
             r = requests.post(
                 f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}",
                 json={"contents": [{"parts": [{"text": prompt}]}]},
-                timeout=12,
+                timeout=30,
             )
             if r.status_code == 200:
                 data = r.json()
