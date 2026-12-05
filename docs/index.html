@@ -1,0 +1,862 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>Treinador Virtual • Eduardo</title>
+  <style>
+    :root {
+      --bg: #f3f5f8;
+      --card: #ffffff;
+      --ink: #0f172a;
+      --muted: #64748b;
+      --line: #e2e8f0;
+      --strava: #fc4c02;
+      --garmin: #007cc3;
+      --indoor: #7c3aed;
+      --mtb: #16a34a;
+      --gravel: #d97706;
+      --forca: #475569;
+      --danger: #dc2626;
+      --ok: #15803d;
+      --radius: 16px;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.4;
+      padding-bottom: 84px;
+    }
+    .app { max-width: 540px; margin: 0 auto; }
+
+    /* Header */
+    .topbar {
+      position: sticky; top: 0; z-index: 30;
+      background: #0f172a; color: #fff;
+      padding: 14px 16px 12px;
+      box-shadow: 0 4px 16px rgba(15,23,42,.18);
+    }
+    .topbar-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .brand-title { font-size: 17px; font-weight: 800; letter-spacing: -0.02em; }
+    .brand-title span { color: #38bdf8; }
+    .brand-sub { font-size: 11px; color: #94a3b8; margin-top: 2px; }
+    .ftp-box {
+      display: flex; align-items: center; gap: 6px;
+      background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.16);
+      border-radius: 10px; padding: 5px 8px; font-size: 11px; color: #cbd5e1;
+    }
+    .ftp-box select {
+      background: transparent; color: #fff; border: 0; font-weight: 700;
+      font-size: 12px; outline: none;
+    }
+    .ftp-box select option { color: #0f172a; }
+
+    /* Tabs */
+    .tabs {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;
+      margin-top: 12px; background: rgba(255,255,255,.08);
+      padding: 4px; border-radius: 12px;
+    }
+    .tab-btn {
+      border: 0; background: transparent; color: #cbd5e1;
+      padding: 8px 6px; border-radius: 9px; font-size: 12px; font-weight: 700;
+      cursor: pointer; transition: .15s;
+    }
+    .tab-btn.active { background: #0284c7; color: #fff; }
+
+    /* Main */
+    .content { padding: 14px 12px; display: flex; flex-direction: column; gap: 12px; }
+    .panel { display: none; flex-direction: column; gap: 12px; }
+    .panel.active { display: flex; }
+
+    .card {
+      background: var(--card); border-radius: var(--radius);
+      padding: 14px; border: 1px solid var(--line);
+      box-shadow: 0 2px 8px rgba(15,23,42,.04);
+    }
+    .card-head {
+      display: flex; justify-content: space-between; align-items: center;
+      gap: 8px; margin-bottom: 10px;
+    }
+    .card-title { font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+    .badge {
+      display: inline-flex; align-items: center; gap: 4px;
+      font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px;
+    }
+    .badge-garmin { background: #e0f2fe; color: #0369a1; }
+    .badge-strava { background: #ffedd5; color: #c2410c; }
+    .badge-warn { background: #fef3c7; color: #92400e; }
+    .badge-ok { background: #dcfce7; color: #166534; }
+
+    /* Demo/Local Banner */
+    .notice {
+      background: #fffbeb; border: 1px solid #fde68a; color: #92400e;
+      border-radius: 12px; padding: 10px 12px; font-size: 12px;
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    }
+    .btn-sm {
+      border: 1px solid var(--line); background: #fff; color: var(--ink);
+      border-radius: 9px; padding: 6px 10px; font-size: 12px; font-weight: 700;
+      cursor: pointer; white-space: nowrap;
+    }
+    .btn-primary { background: #0f172a; color: #fff; border-color: #0f172a; }
+
+    /* Filters & Calendar Controls */
+    .cal-controls {
+      display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+      justify-content: space-between; margin-bottom: 10px;
+    }
+    .cal-nav { display: flex; align-items: center; gap: 6px; flex: 1; }
+    .cal-select {
+      border: 1px solid var(--line); background: #f8fafc; color: var(--ink);
+      border-radius: 10px; padding: 7px 8px; font-size: 13px; font-weight: 700;
+    }
+    .icon-btn {
+      width: 34px; height: 34px; border-radius: 10px; border: 1px solid var(--line);
+      background: #f8fafc; color: var(--ink); font-size: 16px; font-weight: 800;
+      cursor: pointer; display: grid; place-items: center;
+    }
+    .filter-row {
+      display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; margin-bottom: 8px;
+    }
+    .chip {
+      border: 1px solid var(--line); background: #f8fafc; color: var(--muted);
+      border-radius: 999px; padding: 5px 10px; font-size: 11px; font-weight: 700;
+      cursor: pointer; white-space: nowrap;
+    }
+    .chip.active { background: #0f172a; color: #fff; border-color: #0f172a; }
+
+    /* Month summary */
+    .month-kpi {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
+      background: #f8fafc; border-radius: 12px; padding: 8px; margin-bottom: 10px;
+      text-align: center;
+    }
+    .month-kpi .val { font-size: 14px; font-weight: 800; color: var(--ink); }
+    .month-kpi .lbl { font-size: 10px; color: var(--muted); }
+
+    /* Calendar Grid */
+    .weekdays, .days-grid {
+      display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px;
+      text-align: center;
+    }
+    .weekdays div { font-size: 11px; font-weight: 700; color: var(--muted); padding: 4px 0; }
+    .day-cell {
+      aspect-ratio: 1 / 1; border-radius: 10px; border: 1px solid transparent;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      font-size: 13px; font-weight: 600; cursor: pointer; position: relative;
+      background: #fff; color: var(--ink);
+    }
+    .day-cell.empty { background: transparent; cursor: default; }
+    .day-cell.has-workout { background: #f8fafc; border-color: #cbd5e1; font-weight: 800; }
+    .day-cell.selected { background: #0f172a; color: #fff; border-color: #0f172a; }
+    .dots { display: flex; gap: 2px; margin-top: 2px; height: 6px; align-items: center; }
+    .dot { width: 5px; height: 5px; border-radius: 50%; }
+    .dot-indoor { background: var(--indoor); }
+    .dot-mtb { background: var(--mtb); }
+    .dot-gravel { background: var(--gravel); }
+    .dot-road { background: var(--strava); }
+    .dot-ebike { background: #0ea5e9; }
+    .dot-forca { background: var(--forca); }
+    .dot-corrida, .dot-outro { background: #ec4899; }
+
+    .legend {
+      display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px;
+      font-size: 10px; color: var(--muted); justify-content: center;
+    }
+    .legend span { display: inline-flex; align-items: center; gap: 4px; }
+
+    /* Session selector & feed */
+    .nav-prev-next {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px;
+    }
+    .session-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+    .activity-name { font-size: 18px; font-weight: 800; margin: 4px 0 2px; letter-spacing: -0.02em; }
+    .activity-meta { font-size: 12px; color: var(--muted); margin-bottom: 12px; }
+
+    .metrics-grid {
+      display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px;
+    }
+    .metric-box {
+      background: #f8fafc; border: 1px solid #eef2f6; border-radius: 12px;
+      padding: 10px;
+    }
+    .metric-lbl { font-size: 11px; color: var(--muted); }
+    .metric-val { font-size: 16px; font-weight: 800; margin-top: 2px; }
+    .metric-sub { font-size: 10px; color: var(--muted); margin-top: 1px; }
+
+    /* Coach Insight */
+    .coach-box {
+      background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+      color: #f8fafc; border-radius: 14px; padding: 14px; margin-top: 12px;
+    }
+    .coach-head {
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 12px; font-weight: 800; color: #38bdf8; margin-bottom: 6px;
+    }
+    .coach-text { font-size: 13px; color: #e2e8f0; margin: 0; }
+    .coach-comp {
+      margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,.12);
+      font-size: 11px; color: #94a3b8;
+    }
+
+    /* Charts - strictly isolated height so they never overlap */
+    .chart-wrap {
+      position: relative; width: 100%; height: 210px;
+      overflow: hidden; border-radius: 10px; background: #f8fafc;
+      border: 1px solid #eef2f6;
+    }
+    .chart-wrap canvas { display: block; width: 100%; height: 100%; }
+
+    /* KPI row */
+    .kpi-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .kpi-card {
+      background: #f8fafc; border: 1px solid #eef2f6; border-radius: 12px;
+      padding: 10px 8px; text-align: center;
+    }
+    .kpi-card .big { font-size: 20px; font-weight: 800; }
+    .kpi-card .lbl { font-size: 11px; color: var(--muted); }
+    .kpi-card .sub { font-size: 10px; margin-top: 2px; font-weight: 700; }
+
+    /* Tables */
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { padding: 8px 6px; border-bottom: 1px solid var(--line); text-align: left; }
+    th { font-size: 10px; text-transform: uppercase; color: var(--muted); }
+    td.num, th.num { text-align: right; }
+
+    .empty-state {
+      text-align: center; padding: 20px 10px; color: var(--muted); font-size: 13px;
+    }
+  </style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="topbar-row">
+      <div>
+        <div class="brand-title">Treinador Virtual <span>• Eduardo</span></div>
+        <div class="brand-sub" id="syncStatus">Carregando base completa...</div>
+      </div>
+      <div class="ftp-box">
+        <span>FTP</span>
+        <select id="ftpSelect">
+          <option value="210" selected>210 W</option>
+          <option value="230">230 W</option>
+          <option value="250">250 W</option>
+          <option value="252">252 W</option>
+        </select>
+      </div>
+    </div>
+    <nav class="tabs">
+      <button class="tab-btn active" data-tab="calendario">Calendário</button>
+      <button class="tab-btn" data-tab="carga">Carga & Anos</button>
+      <button class="tab-btn" data-tab="saude">Saúde & Peso</button>
+    </nav>
+  </header>
+
+  <main class="content">
+    <div id="localNotice" class="notice" style="display:none;">
+      <span id="noticeText">Modo demonstração (dados.json não encontrado neste endereço).</span>
+      <label class="btn-sm btn-primary" style="cursor:pointer;">
+        Abrir JSON
+        <input id="fileInput" type="file" accept=".json" style="display:none;" />
+      </label>
+    </div>
+
+    <!-- ABA 1: CALENDÁRIO & FEED -->
+    <section id="tab-calendario" class="panel active">
+      <div class="card">
+        <div class="cal-controls">
+          <div class="cal-nav">
+            <button class="icon-btn" id="prevMonth" aria-label="Mês anterior">‹</button>
+            <select id="monthSelect" class="cal-select"></select>
+            <select id="yearSelect" class="cal-select"></select>
+            <button class="icon-btn" id="nextMonth" aria-label="Próximo mês">›</button>
+          </div>
+          <button class="btn-sm" id="jumpLatest">Último</button>
+        </div>
+
+        <div class="filter-row" id="sourceFilters">
+          <button class="chip active" data-source="dedup">Unificado (Deduplicado)</button>
+          <button class="chip" data-source="garmin">Só Garmin</button>
+          <button class="chip" data-source="strava">Só Strava</button>
+          <button class="chip" data-source="all">Todas (c/ duplicatas)</button>
+        </div>
+
+        <div class="month-kpi" id="monthKpi"></div>
+
+        <div class="weekdays">
+          <div>S</div><div>T</div><div>Q</div><div>Q</div><div>S</div><div>S</div><div>D</div>
+        </div>
+        <div class="days-grid" id="calendarGrid"></div>
+
+        <div class="legend">
+          <span><i class="dot dot-road"></i>Road</span>
+          <span><i class="dot dot-gravel"></i>Gravel</span>
+          <span><i class="dot dot-mtb"></i>MTB</span>
+          <span><i class="dot dot-indoor"></i>Indoor</span>
+          <span><i class="dot dot-ebike"></i>E-Bike</span>
+          <span><i class="dot dot-forca"></i>Força</span>
+        </div>
+      </div>
+
+      <div class="card" id="dayDetailCard">
+        <div class="nav-prev-next">
+          <button class="btn-sm" id="prevWorkoutBtn">← Treino anterior</button>
+          <button class="btn-sm" id="nextWorkoutBtn">Próximo treino →</button>
+        </div>
+        <div id="sessionPills" class="session-pills"></div>
+        <div id="activityDetail"></div>
+      </div>
+    </section>
+
+    <!-- ABA 2: CARGA & HISTÓRICO ANUAL -->
+    <section id="tab-carga" class="panel">
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">Forma & Fadiga Atual</div>
+          <span class="badge badge-garmin" id="totalBaseBadge">0 sessões</span>
+        </div>
+        <div class="kpi-3" id="pmcKpis"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">Carga Diária (TSS) & Forma (TSB) • 30d</div>
+        </div>
+        <div class="chart-wrap">
+          <canvas id="pmcChart"></canvas>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">Resumo por Ano (100% da Base)</div>
+        </div>
+        <div style="overflow-x:auto;">
+          <table id="annualTable">
+            <thead>
+              <tr><th>Ano</th><th class="num">Sessões</th><th class="num">Distância</th><th class="num">Elevação</th><th class="num">Horas</th></tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ABA 3: SAÚDE & COMPOSIÇÃO CORPORAL -->
+    <section id="tab-saude" class="panel">
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">Prontidão & Recuperação (Garmin 965)</div>
+          <span class="badge badge-garmin" id="healthDateBadge">--</span>
+        </div>
+        <div class="metrics-grid" id="healthGrid"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">Composição Corporal (Relaxmedic)</div>
+          <span class="badge badge-ok" id="weightDeltaBadge">--</span>
+        </div>
+        <div class="chart-wrap" style="margin-bottom:12px;">
+          <canvas id="weightChart"></canvas>
+        </div>
+        <div class="metrics-grid" id="compGrid"></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+const MONTHS_PT = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
+
+// Amostra embutida caso o usuário abra o HTML localmente sem o dados.json ao lado
+const FALLBACK_DATA = {
+  gerado_em: "2026-12-05 10:26 (amostra)",
+  atleta: "Carlos Eduardo",
+  ftp_padrao: 210,
+  resumo: { ctl: 35.4, atl: 64.1, tsb: -28.6 },
+  pmc_120d: [
+    { data: "2026-11-28", tss: 0, ctl: 31.2, atl: 42.0, tsb: -10.8 },
+    { data: "2026-11-29", tss: 0, ctl: 30.5, atl: 36.0, tsb: -5.5 },
+    { data: "2026-11-30", tss: 0, ctl: 29.8, atl: 30.8, tsb: -1.0 },
+    { data: "2026-12-01", tss: 0, ctl: 29.1, atl: 26.4, tsb: 2.7 },
+    { data: "2026-12-02", tss: 78, ctl: 32.0, atl: 48.0, tsb: -16.0 },
+    { data: "2026-12-03", tss: 67, ctl: 34.1, atl: 59.5, tsb: -25.4 },
+    { data: "2026-12-04", tss: 0, ctl: 33.8, atl: 54.0, tsb: -20.2 },
+    { data: "2026-12-05", tss: 55, ctl: 35.4, atl: 64.1, tsb: -28.6 }
+  ],
+  atividades: [
+    { id:"g_25299666858", fonte:"garmin", data_hora:"2026-12-05 09:13", data:"2026-12-05", modalidade:"indoor", nome:"Sab - Tempo Resistencia 3x12min", duracao_min:60.2, distancia_km:20.93, elevacao_m:0, vel_media_kmh:20.9, potencia_media_w:147, potencia_np_w:156, potencia_max_w:217, fc_media:151, fc_max:176, cadencia_rpm:76, calorias:620, eficiencia:1.03, tss:55.1, training_load:97.9, te_aerobico:3.2, te_anaerobico:0, vo2max:42, duplicata:false },
+    { id:"s_21237471191", fonte:"strava", data_hora:"2026-12-05 09:13", data:"2026-12-05", modalidade:"indoor", nome:"MyWhoosh - Sab - Tempo Resistencia 3x12min", duracao_min:60.5, distancia_km:28.11, elevacao_m:72, vel_media_kmh:27.9, potencia_media_w:145.8, potencia_np_w:155, fc_media:151, fc_max:176, cadencia_rpm:75.3, eficiencia:1.03, tss:54.9, duplicata:true },
+    { id:"g_25284503174", fonte:"garmin", data_hora:"2026-12-03 19:51", data:"2026-12-03", modalidade:"indoor", nome:"Qui - Sweet Spot 3x10min", duracao_min:60.2, distancia_km:34.36, elevacao_m:0, vel_media_kmh:34.2, potencia_media_w:158, potencia_np_w:172, potencia_max_w:202, fc_media:150, fc_max:176, cadencia_rpm:81, calorias:664, eficiencia:1.15, tss:67.1, training_load:112.2, te_aerobico:3.3, te_anaerobico:0, vo2max:42, duplicata:false },
+    { id:"g_25273878298", fonte:"garmin", data_hora:"2026-12-02 19:16", data:"2026-12-02", modalidade:"indoor", nome:"MyWhoosh - Qua - Limiar 4x5min 245W", duracao_min:60.4, distancia_km:27.16, elevacao_m:244, vel_media_kmh:27.0, potencia_media_w:161, potencia_np_w:185.1, potencia_max_w:274, fc_media:159, fc_max:188, cadencia_rpm:75, calorias:586, eficiencia:1.16, tss:78.2, duplicata:false },
+    { id:"g_25152742127", fonte:"garmin", data_hora:"2026-11-21 08:51", data:"2026-11-21", modalidade:"gravel", nome:"#GRV - Volta Clássica", duracao_min:138.4, distancia_km:51.5, elevacao_m:659, vel_media_kmh:22.4, potencia_media_w:195.5, fc_media:149, fc_max:185, calorias:1419, eficiencia:1.31, tss:114.9, training_load:318.2, te_aerobico:4.4, te_anaerobico:2.8, duplicata:false },
+    { id:"s_ve3", fonte:"strava", data_hora:"2026-09-08 08:48", data:"2026-09-08", modalidade:"mtb", nome:"#Vale Europeu - Alto Cedros até Timbó", duracao_min:335, distancia_km:92.18, elevacao_m:1739, vel_media_kmh:16.5, potencia_media_w:122.3, potencia_np_w:160, fc_media:129, fc_max:167, cadencia_rpm:66.2, eficiencia:0.95, tss:278.9, duplicata:false },
+    { id:"s_ve2", fonte:"strava", data_hora:"2026-09-07 08:52", data:"2026-09-07", modalidade:"mtb", nome:"#Vale Europeu - Rodeio até Alto Cedros", duracao_min:351, distancia_km:77.24, elevacao_m:2091, vel_media_kmh:13.2, potencia_media_w:137.6, potencia_np_w:162, fc_media:137, fc_max:170, cadencia_rpm:62.4, eficiencia:1.00, tss:292.5, duplicata:false },
+    { id:"s_ve1", fonte:"strava", data_hora:"2026-09-06 08:03", data:"2026-09-06", modalidade:"mtb", nome:"#Vale Europeu - Timbó - Rodeio", duracao_min:428, distancia_km:126.88, elevacao_m:1535, vel_media_kmh:17.8, potencia_media_w:131.1, potencia_np_w:162, fc_media:139, fc_max:184, cadencia_rpm:65.1, eficiencia:0.94, tss:357.0, duplicata:false }
+  ],
+  saude_por_data: {
+    "2026-12-05": { data:"2026-12-05", sono_min:354, sono_horas:5.9, sono_profundo:68, sono_rem:46, sono_score:70, readiness:63, readiness_nivel:"MODERATE", hrv:42, hrv_media:39, hrv_status:"BALANCED", bb_max:73, bb_min:29, estresse:22, fc_repouso:56, vo2max:42 },
+    "2026-12-04": { data:"2026-12-04", sono_min:432, sono_horas:7.2, sono_profundo:64, sono_rem:70, sono_score:80, readiness:79, readiness_nivel:"HIGH", hrv:42, hrv_media:40, hrv_status:"BALANCED", bb_max:74, bb_min:19, estresse:27, fc_repouso:55 }
+  },
+  composicao: [
+    { data:"2026-12-03", peso_kg:86.88, gordura_pct:24.7, musculo_esq_kg:37.4, massa_muscular_kg:61.1, agua_pct:55.2, imc:27.4, visceral:8, score:75 },
+    { data:"2026-11-24", peso_kg:88.12, gordura_pct:25.2, musculo_esq_kg:37.7, massa_muscular_kg:61.5, agua_pct:54.8, imc:27.8, visceral:8, score:75 },
+    { data:"2026-11-04", peso_kg:90.82, gordura_pct:26.2, musculo_esq_kg:38.3, massa_muscular_kg:62.5, agua_pct:54.1, imc:28.7, visceral:9, score:74 },
+    { data:"2026-10-12", peso_kg:95.28, gordura_pct:28.0, musculo_esq_kg:39.3, massa_muscular_kg:64.0, agua_pct:52.8, imc:30.1, visceral:10, score:73 }
+  ]
+};
+
+let DATA = null;
+let state = {
+  tab: "calendario",
+  source: "dedup",
+  ftp: 210,
+  year: 2026,
+  month: 11, // 0-indexed (11 = Dez)
+  selectedDate: null,
+  selectedId: null
+};
+
+const fmt = (n, dec = 1) => (n === null || n === undefined || isNaN(n)) ? "—" : Number(n).toLocaleString("pt-BR", { minimumFractionDigits: dec, maximumFractionDigits: dec });
+const fmtDur = (min) => {
+  if (!min) return "—";
+  const h = Math.floor(min / 60);
+  const m = Math.round(min % 60);
+  return h > 0 ? `${h}h ${String(m).padStart(2,"0")}m` : `${m} min`;
+};
+
+function filteredActivities() {
+  const list = DATA.atividades || [];
+  if (state.source === "garmin") return list.filter(a => a.fonte === "garmin");
+  if (state.source === "strava") return list.filter(a => a.fonte === "strava");
+  if (state.source === "all") return list;
+  return list.filter(a => !a.duplicata);
+}
+
+function initSelectors() {
+  const years = [...new Set((DATA.atividades || []).map(a => Number((a.data || "").slice(0, 4))).filter(Boolean))].sort((a,b) => b - a);
+  if (!years.length) years.push(new Date().getFullYear());
+  const ySel = document.getElementById("yearSelect");
+  ySel.innerHTML = years.map(y => `<option value="${y}">${y}</option>`).join("");
+  const mSel = document.getElementById("monthSelect");
+  mSel.innerHTML = MONTHS_PT.map((m, i) => `<option value="${i}">${m}</option>`).join("");
+
+  const latest = filteredActivities()[0];
+  if (latest && latest.data) {
+    const [y, m] = latest.data.split("-").map(Number);
+    state.year = y;
+    state.month = m - 1;
+    state.selectedDate = latest.data;
+    state.selectedId = latest.id;
+  }
+  ySel.value = state.year;
+  mSel.value = state.month;
+}
+
+function renderCalendar() {
+  const acts = filteredActivities();
+  const ym = `${state.year}-${String(state.month + 1).padStart(2, "0")}`;
+  const monthActs = acts.filter(a => (a.data || "").startsWith(ym));
+
+  // Month KPI
+  const totKm = monthActs.reduce((s, a) => s + (a.distancia_km || 0), 0);
+  const totMin = monthActs.reduce((s, a) => s + (a.duracao_min || 0), 0);
+  const totElev = monthActs.reduce((s, a) => s + (a.elevacao_m || 0), 0);
+  document.getElementById("monthKpi").innerHTML = `
+    <div><div class="val">${monthActs.length}</div><div class="lbl">Sessões</div></div>
+    <div><div class="val">${fmt(totKm, 1)} km</div><div class="lbl">Distância</div></div>
+    <div><div class="val">${fmt(totMin / 60, 1)} h</div><div class="lbl">Tempo</div></div>
+    <div><div class="val">${Math.round(totElev).toLocaleString("pt-BR")} m</div><div class="lbl">Elevação</div></div>
+  `;
+
+  const byDay = {};
+  monthActs.forEach(a => {
+    const d = Number(a.data.slice(8, 10));
+    if (!byDay[d]) byDay[d] = [];
+    byDay[d].push(a);
+  });
+
+  const firstDay = new Date(state.year, state.month, 1).getDay(); // 0=Dom
+  const offset = (firstDay + 6) % 7; // Seg=0 ... Dom=6
+  const daysInMonth = new Date(state.year, state.month + 1, 0).getDate();
+
+  let html = "";
+  for (let i = 0; i < offset; i++) html += `<div class="day-cell empty"></div>`;
+  for (let d = 1; d <= daysInMonth; d++) {
+    const ds = `${ym}-${String(d).padStart(2, "0")}`;
+    const list = byDay[d] || [];
+    const cls = [
+      "day-cell",
+      list.length ? "has-workout" : "",
+      state.selectedDate === ds ? "selected" : ""
+    ].join(" ");
+    const dots = list.slice(0, 3).map(a => `<i class="dot dot-${a.modalidade || 'outro'}"></i>`).join("");
+    html += `<button class="${cls}" data-date="${ds}"><span>${d}</span><span class="dots">${dots}</span></button>`;
+  }
+  const grid = document.getElementById("calendarGrid");
+  grid.innerHTML = html;
+  grid.querySelectorAll("button[data-date]").forEach(btn => {
+    btn.onclick = () => {
+      state.selectedDate = btn.dataset.date;
+      const dayList = acts.filter(a => a.data === state.selectedDate);
+      state.selectedId = dayList[0]?.id || null;
+      renderCalendar();
+      renderDayDetail();
+    };
+  });
+}
+
+function buildCoachInsight(act, allActs) {
+  const sameMod = allActs.filter(a => a.modalidade === act.modalidade && a.id !== act.id && !a.duplicata);
+  const parts = [];
+  const pRef = act.potencia_np_w || act.potencia_media_w;
+  const ifVal = pRef ? (pRef / state.ftp) : null;
+
+  if (ifVal) {
+    const zona = ifVal < 0.75 ? "Z2 (Base/Aeróbico)" : ifVal < 0.88 ? "Z3/Tempo" : ifVal < 0.95 ? "Sweet Spot" : "Limiar/Alta Intensidade";
+    parts.push(`Sessão executada com intensidade média de ${(ifVal * 100).toFixed(0)}% do FTP (${zona}).`);
+  } else {
+    parts.push(`Sessão de ${fmtDur(act.duracao_min)} com ${fmt(act.distancia_km, 1)} km e ${Math.round(act.elevacao_m || 0)} m de ganho acumulado.`);
+  }
+
+  let comp = "Sem histórico anterior suficiente na mesma modalidade para comparação.";
+  if (sameMod.length >= 2) {
+    const avgEf = sameMod.filter(x => x.eficiencia).reduce((s, x, _, arr) => s + x.eficiencia / arr.length, 0);
+    const avgDist = sameMod.reduce((s, x) => s + (x.distancia_km || 0), 0) / sameMod.length;
+    if (act.eficiencia && avgEf > 0) {
+      const diff = ((act.eficiencia - avgEf) / avgEf) * 100;
+      comp = `Eficiência (${fmt(act.eficiencia, 2)} W/bpm) está ${diff >= 0 ? "+" : ""}${diff.toFixed(1)}% vs. sua média em ${act.modalidade.toUpperCase()} (${fmt(avgEf, 2)} W/bpm em ${sameMod.length} treinos).`;
+    } else {
+      comp = `Volume ${act.distancia_km >= avgDist ? "acima" : "abaixo"} da média de ${fmt(avgDist, 1)} km em ${sameMod.length} treinos de ${act.modalidade.toUpperCase()}.`;
+    }
+  }
+
+  const health = (DATA.saude_por_data || {})[act.data];
+  if (health) {
+    parts.push(`Nesse dia, o Garmin marcou sono de ${fmt(health.sono_horas, 1)}h, HRV ${health.hrv ?? "—"} ms e prontidão ${health.readiness ?? "—"}.`);
+  }
+
+  return { text: parts.join(" "), comp };
+}
+
+function renderDayDetail() {
+  const acts = filteredActivities();
+  const dayActs = acts.filter(a => a.data === state.selectedDate);
+  const pills = document.getElementById("sessionPills");
+  const container = document.getElementById("activityDetail");
+
+  if (!dayActs.length) {
+    pills.innerHTML = "";
+    const health = (DATA.saude_por_data || {})[state.selectedDate];
+    container.innerHTML = `
+      <div class="empty-state">
+        <strong>${state.selectedDate ? state.selectedDate.split("-").reverse().join("/") : "Sem data"}</strong><br/>
+        Nenhum treino registrado neste dia (${state.source === "garmin" ? "filtro Garmin" : state.source === "strava" ? "filtro Strava" : "base completa"}).
+        ${health ? `<div style="margin-top:10px;color:#0f172a;">Sono: <b>${fmt(health.sono_horas,1)}h</b> • HRV: <b>${health.hrv ?? "—"} ms</b> • Prontidão: <b>${health.readiness ?? "—"}</b></div>` : ""}
+      </div>`;
+    return;
+  }
+
+  if (!dayActs.some(a => a.id === state.selectedId)) state.selectedId = dayActs[0].id;
+  const act = dayActs.find(a => a.id === state.selectedId) || dayActs[0];
+
+  pills.innerHTML = dayActs.length > 1
+    ? dayActs.map(a => `<button class="chip ${a.id === act.id ? 'active' : ''}" data-id="${a.id}">${a.fonte.toUpperCase()} • ${a.nome.slice(0,22)}</button>`).join("")
+    : "";
+  pills.querySelectorAll("button[data-id]").forEach(b => {
+    b.onclick = () => { state.selectedId = b.dataset.id; renderDayDetail(); };
+  });
+
+  const pRef = act.potencia_np_w || act.potencia_media_w;
+  const ifVal = pRef ? (pRef / state.ftp) : null;
+  const tssCalc = (pRef && act.duracao_min) ? ((act.duracao_min * 60 * pRef * ifVal) / (state.ftp * 3600) * 100) : act.tss;
+  const insight = buildCoachInsight(act, acts);
+
+  container.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+      <span class="badge ${act.fonte === 'garmin' ? 'badge-garmin' : 'badge-strava'}">
+        ${act.fonte === 'garmin' ? 'Garmin Forerunner 965' : 'Strava Histórico'}
+      </span>
+      ${act.duplicata ? '<span class="badge badge-warn">Duplicata ignorada na carga</span>' : ''}
+    </div>
+    <div class="activity-name">${act.nome}</div>
+    <div class="activity-meta">${(act.data_hora || act.data).split(" ")[0].split("-").reverse().join("/")} às ${(act.data_hora || "").split(" ")[1] || "--:--"} • ${act.modalidade.toUpperCase()}</div>
+
+    <div class="metrics-grid">
+      <div class="metric-box"><div class="metric-lbl">Distância</div><div class="metric-val">${fmt(act.distancia_km, 2)} km</div><div class="metric-sub">Vel. méd: ${fmt(act.vel_media_kmh, 1)} km/h</div></div>
+      <div class="metric-box"><div class="metric-lbl">Duração</div><div class="metric-val">${fmtDur(act.duracao_min)}</div><div class="metric-sub">Elevação: ${Math.round(act.elevacao_m || 0)} m</div></div>
+      <div class="metric-box"><div class="metric-lbl">Potência Méd / NP</div><div class="metric-val">${act.potencia_media_w ? fmt(act.potencia_media_w,0)+' W' : '—'} / ${act.potencia_np_w ? fmt(act.potencia_np_w,0)+' W' : '—'}</div><div class="metric-sub">IF: ${ifVal ? fmt(ifVal, 2) : '—'} (FTP ${state.ftp}W)</div></div>
+      <div class="metric-box"><div class="metric-lbl">FC Média / Máx</div><div class="metric-val">${act.fc_media ?? '—'} / ${act.fc_max ?? '—'} bpm</div><div class="metric-sub">Eficiência: ${act.eficiencia ? fmt(act.eficiencia, 2)+' W/bpm' : '—'}</div></div>
+      <div class="metric-box"><div class="metric-lbl">TSS Est. / Load Garmin</div><div class="metric-val">${fmt(tssCalc, 0)} / ${act.training_load ? fmt(act.training_load, 1) : '—'}</div><div class="metric-sub">TE Aer/Ana: ${act.te_aerobico ?? '—'} / ${act.te_anaerobico ?? '—'}</div></div>
+      <div class="metric-box"><div class="metric-lbl">Cadência / Calorias</div><div class="metric-val">${act.cadencia_rpm ? fmt(act.cadencia_rpm, 0)+' rpm' : '—'}</div><div class="metric-sub">${act.calorias ? act.calorias+' kcal' : 'Sem calorias'}</div></div>
+    </div>
+
+    <div class="coach-box">
+      <div class="coach-head"><span>COACH INSIGHT • TREINADOR VIRTUAL</span><span>${act.modalidade.toUpperCase()}</span></div>
+      <p class="coach-text">${insight.text}</p>
+      <div class="coach-comp">${insight.comp}</div>
+    </div>
+  `;
+}
+
+function stepWorkout(dir) {
+  const acts = filteredActivities(); // ordenadas da mais recente para mais antiga
+  if (!acts.length) return;
+  let idx = acts.findIndex(a => a.id === state.selectedId);
+  if (idx === -1) idx = 0;
+  // dir = -1 (anterior/mais antigo -> idx + 1), dir = +1 (próximo/mais recente -> idx - 1)
+  const nextIdx = Math.max(0, Math.min(acts.length - 1, idx - dir));
+  const target = acts[nextIdx];
+  const [y, m] = target.data.split("-").map(Number);
+  state.year = y;
+  state.month = m - 1;
+  state.selectedDate = target.data;
+  state.selectedId = target.id;
+  document.getElementById("yearSelect").value = state.year;
+  document.getElementById("monthSelect").value = state.month;
+  renderCalendar();
+  renderDayDetail();
+}
+
+function drawCanvas(id, drawFn) {
+  const canvas = document.getElementById(id);
+  if (!canvas) return;
+  const rect = canvas.parentElement.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.floor(rect.width * dpr);
+  canvas.height = Math.floor(rect.height * dpr);
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, rect.width, rect.height);
+  drawFn(ctx, rect.width, rect.height);
+}
+
+function renderCargaTab() {
+  const r = DATA.resumo || { ctl: 0, atl: 0, tsb: 0 };
+  const dedup = (DATA.atividades || []).filter(a => !a.duplicata);
+  document.getElementById("totalBaseBadge").textContent = `${dedup.length} sessões únicas`;
+
+  const tsbColor = r.tsb < -20 ? "color:#dc2626" : r.tsb < -5 ? "color:#d97706" : "color:#15803d";
+  document.getElementById("pmcKpis").innerHTML = `
+    <div class="kpi-card"><div class="lbl">Fitness (CTL)</div><div class="big">${fmt(r.ctl,1)}</div><div class="sub" style="color:#0284c7">Base 42d</div></div>
+    <div class="kpi-card"><div class="lbl">Fadiga (ATL)</div><div class="big">${fmt(r.atl,1)}</div><div class="sub" style="color:#d97706">Aguda 7d</div></div>
+    <div class="kpi-card"><div class="lbl">Forma (TSB)</div><div class="big" style="${tsbColor}">${fmt(r.tsb,1)}</div><div class="sub" style="${tsbColor}">${r.tsb < -20 ? 'Fadiga alta' : r.tsb < 0 ? 'Produtivo' : 'Fresco'}</div></div>
+  `;
+
+  // Annual summary table
+  const byYear = {};
+  dedup.forEach(a => {
+    const y = (a.data || "").slice(0, 4);
+    if (!y) return;
+    if (!byYear[y]) byYear[y] = { n: 0, km: 0, elev: 0, min: 0 };
+    byYear[y].n += 1;
+    byYear[y].km += (a.distancia_km || 0);
+    byYear[y].elev += (a.elevacao_m || 0);
+    byYear[y].min += (a.duracao_min || 0);
+  });
+  const tbody = document.querySelector("#annualTable tbody");
+  tbody.innerHTML = Object.keys(byYear).sort((a,b) => b - a).map(y => {
+    const d = byYear[y];
+    return `<tr><td><b>${y}</b></td><td class="num">${d.n}</td><td class="num">${fmt(d.km,0)} km</td><td class="num">${Math.round(d.elev).toLocaleString("pt-BR")} m</td><td class="num">${fmt(d.min/60,0)} h</td></tr>`;
+  }).join("");
+
+  const serie = (DATA.pmc_120d || []).slice(-30);
+  drawCanvas("pmcChart", (ctx, w, h) => {
+    if (!serie.length) return;
+    const pad = { t: 18, r: 12, b: 26, l: 34 };
+    const cw = w - pad.l - pad.r;
+    const ch = h - pad.t - pad.b;
+    const maxTss = Math.max(100, ...serie.map(d => d.tss || 0));
+    const minTsb = Math.min(-35, ...serie.map(d => d.tsb || 0));
+    const maxTsb = Math.max(20, ...serie.map(d => d.tsb || 0));
+
+    // Grid
+    ctx.strokeStyle = "#e2e8f0"; ctx.lineWidth = 1;
+    [0, 0.5, 1].forEach(f => {
+      const y = pad.t + ch * (1 - f);
+      ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(w - pad.r, y); ctx.stroke();
+    });
+
+    // Bars (TSS)
+    const bw = Math.max(3, (cw / serie.length) - 2);
+    serie.forEach((d, i) => {
+      const x = pad.l + (i / serie.length) * cw + 1;
+      const bh = ((d.tss || 0) / maxTss) * ch;
+      ctx.fillStyle = "rgba(2, 132, 199, 0.35)";
+      ctx.fillRect(x, pad.t + ch - bh, bw, bh);
+    });
+
+    // Line (TSB)
+    ctx.strokeStyle = "#e11d48"; ctx.lineWidth = 2; ctx.beginPath();
+    serie.forEach((d, i) => {
+      const x = pad.l + ((i + 0.5) / serie.length) * cw;
+      const y = pad.t + ch * (1 - ((d.tsb - minTsb) / (maxTsb - minTsb)));
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+
+    // Labels
+    ctx.fillStyle = "#64748b"; ctx.font = "10px sans-serif";
+    ctx.fillText(Math.round(maxTss), 4, pad.t + 8);
+    ctx.fillText("0", 14, pad.t + ch);
+    ctx.fillText(serie[0].data.slice(5).split("-").reverse().join("/"), pad.l, h - 8);
+    ctx.fillText(serie[serie.length - 1].data.slice(5).split("-").reverse().join("/"), w - pad.r - 32, h - 8);
+  });
+}
+
+function renderSaudeTab() {
+  const sKeys = Object.keys(DATA.saude_por_data || {}).sort().reverse();
+  const h = sKeys.length ? DATA.saude_por_data[sKeys[0]] : null;
+  document.getElementById("healthDateBadge").textContent = h ? h.data.split("-").reverse().join("/") : "Sem dados";
+
+  document.getElementById("healthGrid").innerHTML = h ? `
+    <div class="metric-box"><div class="metric-lbl">Sono Total</div><div class="metric-val">${fmt(h.sono_horas, 1)} h</div><div class="metric-sub">Score: ${h.sono_score ?? '—'} • Prof: ${h.sono_profundo ?? '—'}m</div></div>
+    <div class="metric-box"><div class="metric-lbl">Training Readiness</div><div class="metric-val">${h.readiness ?? '—'}</div><div class="metric-sub">${h.readiness_nivel || '—'}</div></div>
+    <div class="metric-box"><div class="metric-lbl">HRV Noturna</div><div class="metric-val">${h.hrv ?? '—'} ms</div><div class="metric-sub">Média: ${h.hrv_media ?? '—'} ms (${h.hrv_status || '—'})</div></div>
+    <div class="metric-box"><div class="metric-lbl">FC Repouso / BB</div><div class="metric-val">${h.fc_repouso ?? '—'} bpm</div><div class="metric-sub">Body Battery: ${h.bb_max ?? '—'}/${h.bb_min ?? '—'}</div></div>
+  ` : `<div class="empty-state">Sem leituras de saúde Garmin.</div>`;
+
+  const comp = (DATA.composicao || []).slice().sort((a,b) => (a.data || "").localeCompare(b.data || ""));
+  const latest = comp[comp.length - 1];
+  const first = comp[0];
+  if (latest && first) {
+    const delta = latest.peso_kg - first.peso_kg;
+    document.getElementById("weightDeltaBadge").textContent = `${delta <= 0 ? "" : "+"}${fmt(delta, 2)} kg`;
+    document.getElementById("compGrid").innerHTML = `
+      <div class="metric-box"><div class="metric-lbl">Peso Atual</div><div class="metric-val">${fmt(latest.peso_kg, 2)} kg</div><div class="metric-sub">IMC: ${fmt(latest.imc, 1)} • Score: ${latest.score ?? '—'}</div></div>
+      <div class="metric-box"><div class="metric-lbl">Gordura Corporal</div><div class="metric-val">${fmt(latest.gordura_pct, 1)}%</div><div class="metric-sub">Visceral: ${latest.visceral ?? '—'}</div></div>
+      <div class="metric-box"><div class="metric-lbl">Músculo Esquelético</div><div class="metric-val">${fmt(latest.musculo_esq_kg, 1)} kg</div><div class="metric-sub">Massa musc: ${fmt(latest.massa_muscular_kg, 1)} kg</div></div>
+      <div class="metric-box"><div class="metric-lbl">Água Corporal</div><div class="metric-val">${fmt(latest.agua_pct, 1)}%</div><div class="metric-sub">Medição: ${latest.data.split("-").reverse().join("/")}</div></div>
+    `;
+  }
+
+  drawCanvas("weightChart", (ctx, w, h) => {
+    if (comp.length < 2) return;
+    const pad = { t: 18, r: 16, b: 26, l: 38 };
+    const cw = w - pad.l - pad.r;
+    const ch = h - pad.t - pad.b;
+    const minW = Math.floor(Math.min(...comp.map(c => c.peso_kg)) - 1);
+    const maxW = Math.ceil(Math.max(...comp.map(c => c.peso_kg)) + 1);
+
+    ctx.strokeStyle = "#e2e8f0"; ctx.lineWidth = 1;
+    [0, 0.5, 1].forEach(f => {
+      const y = pad.t + ch * (1 - f);
+      ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(w - pad.r, y); ctx.stroke();
+    });
+
+    ctx.strokeStyle = "#16a34a"; ctx.lineWidth = 2.5; ctx.beginPath();
+    comp.forEach((c, i) => {
+      const x = pad.l + (i / (comp.length - 1)) * cw;
+      const y = pad.t + ch * (1 - (c.peso_kg - minW) / (maxW - minW));
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+
+    comp.forEach((c, i) => {
+      const x = pad.l + (i / (comp.length - 1)) * cw;
+      const y = pad.t + ch * (1 - (c.peso_kg - minW) / (maxW - minW));
+      ctx.fillStyle = "#16a34a";
+      ctx.beginPath(); ctx.arc(x, y, 3.5, 0, Math.PI * 2); ctx.fill();
+    });
+
+    ctx.fillStyle = "#64748b"; ctx.font = "10px sans-serif";
+    ctx.fillText(`${maxW}kg`, 4, pad.t + 8);
+    ctx.fillText(`${minW}kg`, 4, pad.t + ch);
+    ctx.fillText(comp[0].data.slice(5).split("-").reverse().join("/"), pad.l, h - 8);
+    ctx.fillText(comp[comp.length - 1].data.slice(5).split("-").reverse().join("/"), w - pad.r - 34, h - 8);
+  });
+}
+
+function hydrate(payload, isFallback = false) {
+  DATA = payload;
+  document.getElementById("syncStatus").textContent =
+    `Base: ${(DATA.atividades || []).filter(a => !a.duplicata).length} treinos • Sync ${DATA.gerado_em || "--"}`;
+  document.getElementById("localNotice").style.display = isFallback ? "flex" : "none";
+  initSelectors();
+  renderCalendar();
+  renderDayDetail();
+  renderCargaTab();
+  renderSaudeTab();
+}
+
+// Eventos
+document.querySelectorAll(".tab-btn").forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+    document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
+    btn.classList.add("active");
+    state.tab = btn.dataset.tab;
+    document.getElementById(`tab-${state.tab}`).classList.add("active");
+    if (state.tab === "carga") renderCargaTab();
+    if (state.tab === "saude") renderSaudeTab();
+  };
+});
+
+document.getElementById("ftpSelect").onchange = (e) => {
+  state.ftp = Number(e.target.value);
+  renderDayDetail();
+};
+
+document.querySelectorAll("#sourceFilters .chip").forEach(c => {
+  c.onclick = () => {
+    document.querySelectorAll("#sourceFilters .chip").forEach(x => x.classList.remove("active"));
+    c.classList.add("active");
+    state.source = c.dataset.source;
+    renderCalendar();
+    renderDayDetail();
+  };
+});
+
+document.getElementById("monthSelect").onchange = (e) => { state.month = Number(e.target.value); renderCalendar(); };
+document.getElementById("yearSelect").onchange = (e) => { state.year = Number(e.target.value); renderCalendar(); };
+document.getElementById("prevMonth").onclick = () => {
+  state.month -= 1;
+  if (state.month < 0) { state.month = 11; state.year -= 1; }
+  document.getElementById("yearSelect").value = state.year;
+  document.getElementById("monthSelect").value = state.month;
+  renderCalendar();
+};
+document.getElementById("nextMonth").onclick = () => {
+  state.month += 1;
+  if (state.month > 11) { state.month = 0; state.year += 1; }
+  document.getElementById("yearSelect").value = state.year;
+  document.getElementById("monthSelect").value = state.month;
+  renderCalendar();
+};
+document.getElementById("jumpLatest").onclick = () => { initSelectors(); renderCalendar(); renderDayDetail(); };
+document.getElementById("prevWorkoutBtn").onclick = () => stepWorkout(-1);
+document.getElementById("nextWorkoutBtn").onclick = () => stepWorkout(1);
+
+document.getElementById("fileInput").onchange = (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try { hydrate(JSON.parse(reader.result), false); }
+    catch { alert("Arquivo JSON inválido."); }
+  };
+  reader.readAsText(file);
+};
+
+window.addEventListener("resize", () => {
+  if (state.tab === "carga") renderCargaTab();
+  if (state.tab === "saude") renderSaudeTab();
+});
+
+// Boot: busca ./dados.json no GitHub Pages
+fetch("./dados.json?v=" + Date.now())
+  .then(r => { if (!r.ok) throw new Error(); return r.json(); })
+  .then(json => hydrate(json, false))
+  .catch(() => hydrate(FALLBACK_DATA, true));
+</script>
+</body>
+</html>
