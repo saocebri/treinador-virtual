@@ -1,27 +1,27 @@
-name: Sync Strava to Neon
+name: Sync Strava and Garmin to Neon
 
 on:
   schedule:
-    # Roda todo dia às 09:00 UTC (06:00 no horário de Brasília, UTC-3)
-    - cron: "0 9 * * *"
+    - cron: "0 9 * * *"   # 06:00 BRT (09:00 UTC)
+    - cron: "0 0 * * *"   # 21:00 BRT (00:00 UTC do dia seguinte)
   workflow_dispatch:
-    # Permite rodar manualmente quando você quiser testar na aba Actions
 
 jobs:
   sync:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Python 3.12
+      - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.11"
 
       - name: Install dependencies
-        run: pip install -r requirements.txt
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
 
       - name: Run Strava sync
         env:
@@ -29,10 +29,17 @@ jobs:
           STRAVA_CLIENT_ID: ${{ secrets.STRAVA_CLIENT_ID }}
           STRAVA_CLIENT_SECRET: ${{ secrets.STRAVA_CLIENT_SECRET }}
           STRAVA_REFRESH_TOKEN: ${{ secrets.STRAVA_REFRESH_TOKEN }}
-          SYNC_ALL_HISTORY: "false"
         run: python sync_strava.py
 
-      - name: Export Neon data to Google Sheets
+      - name: Run Garmin sync
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GARMIN_EMAIL: ${{ secrets.GARMIN_EMAIL }}
+          GARMIN_PASSWORD: ${{ secrets.GARMIN_PASSWORD }}
+          GARMIN_DAYS: "7"
+        run: python sync_garmin.py
+
+      - name: Export to Google Sheets
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
