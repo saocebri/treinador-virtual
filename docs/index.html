@@ -638,12 +638,13 @@ function renderCalendar() {
 function buildCoachInsight(act, allActs) {
   const sameMod = allActs.filter(a => a.modalidade === act.modalidade && a.id !== act.id && !a.duplicata);
   const parts = [];
-  const pRef = act.potencia_np_w || act.potencia_media_w;
+  const pw = getEffectivePower(act);
+  const pRef = pw.np || pw.avg;
   const ifVal = pRef ? (pRef / state.ftp) : null;
 
   if (ifVal) {
     const zona = ifVal < 0.75 ? "Z2 (Base/Aeróbico)" : ifVal < 0.88 ? "Z3/Tempo" : ifVal < 0.95 ? "Sweet Spot" : "Limiar/Alta Intensidade";
-    parts.push(`Sessão executada com intensidade média de ${(ifVal * 100).toFixed(0)}% do FTP (${zona}).`);
+    parts.push(`Sessão executada com intensidade média ${pw.estimated ? "estimada " : ""}de ${(ifVal * 100).toFixed(0)}% do FTP (${zona}).`);
   } else {
     parts.push(`Sessão de ${fmtDur(act.duracao_min)} com ${fmt(act.distancia_km, 1)} km e ${Math.round(act.elevacao_m || 0)} m de ganho acumulado.`);
   }
@@ -669,9 +670,73 @@ function buildCoachInsight(act, allActs) {
 }
 
 
+
+function getEffectivePower(act) {
+  if (act.potencia_media_w && act.potencia_media_w > 0) {
+    return {
+      avg: act.potencia_media_w,
+      np: act.potencia_np_w || (act.potencia_estimada ? Math.round(act.potencia_media_w * 1.06) : null),
+      estimated: Boolean(act.potencia_estimada)
+    };
+  }
+  const mod = act.modalidade;
+  if (!["road", "gravel", "mtb", "ebike"].includes(mod)) {
+    return { avg: null, np: null, estimated: false };
+  }
+  const durMin = act.duracao_min || 0;
+  const distKm = act.distancia_km || 0;
+  if (durMin <= 2 || distKm <= 0.3) return { avg: null, np: null, estimated: false };
+
+  const durS = durMin * 60;
+  const v = (distKm * 1000) / durS;
+  if (v < 1.2 || v > 18.0) return { avg: null, np: null, estimated: false };
+
+  const compList = (DATA?.composicao || []).filter(c => c.peso_kg && c.data).slice().sort((a, b) => a.data.localeCompare(b.data));
+  let latestWeight = 87.0;
+  if (compList.length) {
+    latestWeight = compList[0].peso_kg;
+    for (const c of compList) {
+      if (!act.data || c.data <= act.data) latestWeight = c.peso_kg;
+      else break;
+    }
+  }
+  const profiles = {
+    road: [9.5, 0.0050, 0.36],
+    gravel: [10.8, 0.0075, 0.40],
+    mtb: [12.8, 0.0115, 0.45],
+    ebike: [21.5, 0.0105, 0.44]
+  };
+  const [bikeKg, crr, cda] = profiles[mod] || [11.0, 0.008, 0.40];
+  const mass = (latestWeight || 87.0) + bikeKg;
+  const g = 9.80665;
+  const rho = 1.18;
+  const elev = Math.max(0, act.elevacao_m || 0);
+
+  const pGrav = (mass * g * elev) / durS;
+  const pRoll = crr * mass * g * v;
+  const pAero = 0.5 * rho * cda * (v ** 3);
+  let pTotal = (pGrav + pRoll + pAero) / 0.97;
+  if (mod === "ebike") pTotal *= 0.58;
+
+  if (pTotal < 45 || pTotal > 450) return { avg: null, np: null, estimated: false };
+  const avg = Math.round(pTotal);
+  return { avg, np: Math.round(avg * 1.06), estimated: true };
+}
+
+function getEffectiveHr(act) {
+  if (act.fc_media && act.fc_media > 0) {
+    return { avg: act.fc_media, max: act.fc_max || null, estimated: false };
+  }
+  if (act.fc_max && act.fc_max > 90) {
+    return { avg: Math.round(act.fc_max * 0.81), max: act.fc_max, estimated: true };
+  }
+  return { avg: null, max: act.fc_max || null, estimated: false };
+}
+
 function estimatePowerZones(act, ftp) {
-  const pAvg = act.potencia_media_w;
-  const pNp = act.potencia_np_w || pAvg;
+  const pw = getEffectivePower(act);
+  const pAvg = pw.avg;
+  const pNp = pw.np || pAvg;
   const pMax = act.potencia_max_w || (pNp ? pNp * 1.45 : null);
   const w1 = Math.round(ftp * 0.55);
   const w2 = Math.round(ftp * 0.75);
@@ -720,8 +785,9 @@ function estimatePowerZones(act, ftp) {
 }
 
 function estimateHrZones(act) {
-  const fcAvg = act.fc_media;
-  const fcMax = act.fc_max || 185;
+  const hr = getEffectiveHr(act);
+  const fcAvg = hr.avg;
+  const fcMax = hr.max || 185;
   const z2Min = 130, z2Max = 142, z3Max = 149, z4Max = 158;
   const ranges = [
     { z: "Z5", label: `>${z4Max} bpm`, color: "#991b1b" },
@@ -760,6 +826,8 @@ function estimateHrZones(act) {
 }
 
 function renderZonesPlus(act, ftp) {
+  const pw = getEffectivePower(act);
+  const hr = getEffectiveHr(act);
   const pz = estimatePowerZones(act, ftp);
   const hz = estimateHrZones(act);
   const maxP = Math.max(10, ...pz.ranges.map(x => x.pct));
@@ -795,13 +863,13 @@ function renderZonesPlus(act, ftp) {
       </div>
       <div class="zones-grid">
         <div class="zone-card">
-          <div class="zone-card-title"><span>Zonas de Potência</span><span>${act.potencia_media_w ? fmt(act.potencia_media_w, 0) + ' W méd' : 'Sem W'}</span></div>
-          <div class="zone-card-sub">Estimativa por FTP (${ftp} W) e potência da sessão</div>
+          <div class="zone-card-title"><span>Zonas de Potência</span><span>${pw.avg ? (pw.estimated ? '~' : '') + fmt(pw.avg, 0) + ' W méd' : 'Sem W'}</span></div>
+          <div class="zone-card-sub">${pw.estimated ? 'Potência estimada pela física (peso + elevação + vel.)' : 'Medidor de potência / rolo'} • FTP ${ftp} W</div>
           ${pRows}
         </div>
         <div class="zone-card">
-          <div class="zone-card-title"><span>Zonas de FC</span><span>${act.fc_media ? act.fc_media + ' bpm méd' : 'Sem FC'}</span></div>
-          <div class="zone-card-sub">Estimativa por FC média/máxima da sessão</div>
+          <div class="zone-card-title"><span>Zonas de FC</span><span>${hr.avg ? (hr.estimated ? '~' : '') + hr.avg + ' bpm méd' : 'Sem FC'}</span></div>
+          <div class="zone-card-sub">${hr.estimated ? 'Estimada pela FC máxima da sessão' : 'Sensor óptico / cinta cardíaca'}</div>
           ${hRows}
         </div>
       </div>
@@ -836,7 +904,10 @@ function renderDayDetail() {
     b.onclick = () => { state.selectedId = b.dataset.id; renderDayDetail(); };
   });
 
-  const pRef = act.potencia_np_w || act.potencia_media_w;
+  const pw = getEffectivePower(act);
+  const hr = getEffectiveHr(act);
+  const pRef = pw.np || pw.avg;
+  const efCalc = (pRef && hr.avg) ? (pRef / hr.avg) : act.eficiencia;
   const ifVal = pRef ? (pRef / state.ftp) : null;
   const tssCalc = (pRef && act.duracao_min) ? ((act.duracao_min * 60 * pRef * ifVal) / (state.ftp * 3600) * 100) : act.tss;
   const insight = buildCoachInsight(act, acts);
@@ -862,10 +933,10 @@ function renderDayDetail() {
       <div class="metric-box"><div class="metric-lbl">Vel. Média</div><div class="metric-val">${fmt(act.vel_media_kmh, 1)} km/h</div><div class="metric-sub">Ritmo médio</div></div>
       <div class="metric-box"><div class="metric-lbl">Elevação Acum.</div><div class="metric-val">${Math.round(act.elevacao_m || 0).toLocaleString("pt-BR")} m</div><div class="metric-sub">Altitude ganha</div></div>
       <div class="metric-box"><div class="metric-lbl">Duração</div><div class="metric-val">${fmtDur(act.duracao_min)}</div><div class="metric-sub">${fmt(act.duracao_min, 1)} min</div></div>
-      <div class="metric-box"><div class="metric-lbl">Potência Média</div><div class="metric-val">${act.potencia_media_w ? fmt(act.potencia_media_w, 0) + ' W' : '—'}</div><div class="metric-sub">NP: ${act.potencia_np_w ? fmt(act.potencia_np_w, 0) + ' W' : '—'}</div></div>
-      <div class="metric-box"><div class="metric-lbl">Intensidade (IF)</div><div class="metric-val">${ifVal ? fmt(ifVal, 2) : '—'}</div><div class="metric-sub">Ref. FTP ${state.ftp} W</div></div>
-      <div class="metric-box"><div class="metric-lbl">FC Média</div><div class="metric-val">${act.fc_media ?? '—'} bpm</div><div class="metric-sub">Máx: ${act.fc_max ?? '—'} bpm</div></div>
-      <div class="metric-box"><div class="metric-lbl">Eficiência</div><div class="metric-val">${act.eficiencia ? fmt(act.eficiencia, 2) + ' W/bpm' : '—'}</div><div class="metric-sub">Potência / FC</div></div>
+      <div class="metric-box"><div class="metric-lbl">${pw.estimated ? 'Potência Est.' : 'Potência Média'}</div><div class="metric-val">${pw.avg ? (pw.estimated ? '~' : '') + fmt(pw.avg, 0) + ' W' : '—'}</div><div class="metric-sub">${pw.estimated ? 'Física (sem sensor)' : 'NP: ' + (pw.np ? fmt(pw.np, 0) + ' W' : '—')}</div></div>
+      <div class="metric-box"><div class="metric-lbl">Intensidade (IF)</div><div class="metric-val">${ifVal ? (pw.estimated ? '~' : '') + fmt(ifVal, 2) : '—'}</div><div class="metric-sub">Ref. FTP ${state.ftp} W</div></div>
+      <div class="metric-box"><div class="metric-lbl">${hr.estimated ? 'FC Média Est.' : 'FC Média'}</div><div class="metric-val">${hr.avg ? (hr.estimated ? '~' : '') + hr.avg + ' bpm' : '—'}</div><div class="metric-sub">Máx: ${hr.max ?? '—'} bpm</div></div>
+      <div class="metric-box"><div class="metric-lbl">Eficiência</div><div class="metric-val">${efCalc ? (pw.estimated || hr.estimated ? '~' : '') + fmt(efCalc, 2) + ' W/bpm' : '—'}</div><div class="metric-sub">Potência / FC</div></div>
       <div class="metric-box"><div class="metric-lbl">TSS Estimado</div><div class="metric-val">${fmt(tssCalc, 0)}</div><div class="metric-sub">Load Garmin: ${act.training_load ? fmt(act.training_load, 1) : '—'}</div></div>
       <div class="metric-box"><div class="metric-lbl">Training Effect</div><div class="metric-val">${act.te_aerobico ?? '—'} / ${act.te_anaerobico ?? '—'}</div><div class="metric-sub">Aeróbico / Anaer.</div></div>
       <div class="metric-box"><div class="metric-lbl">Cadência Média</div><div class="metric-val">${act.cadencia_rpm ? fmt(act.cadencia_rpm, 0) + ' rpm' : '—'}</div><div class="metric-sub">Giro do pedal</div></div>
