@@ -64,11 +64,14 @@ def to_int(val: Any) -> int | None:
         return None
 
 
-def to_float(val: Any, dec: int = 2) -> float | None:
+def to_float(val: Any, dec: int = 2, max_abs: float = 999999.99) -> float | None:
     if val is None:
         return None
     try:
-        return round(float(val), dec)
+        num = float(val)
+        if abs(num) > max_abs:
+            return None
+        return round(num, dec)
     except (TypeError, ValueError):
         return None
 
