@@ -78,23 +78,26 @@ def fetch_all_safe(conn, sql: str):
         return []
 
 
-def normalizar_modalidade(mod, nome=""):
+def normalizar_modalidade(mod, nome="", dist_km=0.0, elev_m=0.0):
     m = (mod or "").lower()
     n = (nome or "").lower()
     if any(k in m for k in ("indoor", "virtual")) or any(k in n for k in ("mywhoosh", "indoor", "rolo", "zwift")):
         return "indoor"
     if "ebike" in m or "emountain" in m or "electric" in m:
         return "ebike"
-    if "mtb" in m or "mountain" in m or "#mtb" in n:
+    if "mtb" in m or "mountain" in m or "#mtb" in n or any(k in n for k in ("trilha", "serra", "vale europeu", "caminho")):
         return "mtb"
-    if "gravel" in m or "cyclocross" in m or "#grv" in n:
+    if "gravel" in m or "cyclocross" in m or "#grv" in n or "estrada" in n:
         return "gravel"
     if any(k in m for k in ("strength", "weight", "gym", "workout")) or "muscula" in n:
         return "forca"
     if "run" in m or "walk" in m or "caminhada" in n:
         return "corrida"
-    if any(k in m for k in ("ride", "bike", "cycling", "road")) or "#spd" in n:
+    if any(k in m for k in ("ride", "bike", "cycling", "road")) or "#spd" in n or any(k in n for k in ("pedal", "giro", "volta", "ciclismo")):
         return "road"
+    # Se veio genérico/vazio mas tem distância de pedal e elevação relevante, trata como gravel/mtb
+    if (dist_km or 0) >= 3.0 and (elev_m or 0) >= 80:
+        return "mtb" if (elev_m or 0) / max(dist_km or 1, 1) >= 15 else "gravel"
     return "outro"
 
 
@@ -131,13 +134,12 @@ def obter_peso_na_data(data_str, historico_pesos, fallback_kg=87.0):
     return peso_escolhido
 
 
-def estimar_potencia_fisica(modalidade, dur_min, dist_km, elev_m, peso_atleta_kg=87.0):
+def estimar_potencia_fisica(modalidade, dur_min, dist_km, elev_m, peso_atleta_kg=87.0, te_aer=None, te_ana=None):
     """
-    Estima potência média mecânica (W) pela física do ciclismo quando não há potenciômetro:
-      P = (P_gravidade + P_rolamento + P_aero) / eficiencia_transmissao
-    Ajusta peso da bike, Crr e CdA automaticamente conforme Road, Gravel, MTB ou E-Bike.
+    Estima potência média mecânica (W) pela física do ciclismo (gravidade + rolamento + aero),
+    refinando com o Training Effect quando disponível e evitando estimar treinos de força/corrida.
     """
-    if modalidade not in ("road", "gravel", "mtb", "ebike"):
+    if modalidade in ("forca", "corrida"):
         return None
     if not dur_min or dur_min <= 2 or not dist_km or dist_km <= 0.3:
         return None
@@ -154,8 +156,9 @@ def estimar_potencia_fisica(modalidade, dur_min, dist_km, elev_m, peso_atleta_kg
         "gravel": (10.8, 0.0075, 0.40),
         "mtb": (12.8, 0.0115, 0.45),
         "ebike": (21.5, 0.0105, 0.44),
+        "outro": (11.5, 0.0095, 0.42),
     }
-    peso_bike, crr, cda = perfis.get(modalidade, (11.0, 0.008, 0.40))
+    peso_bike, crr, cda = perfis.get(modalidade, (11.5, 0.0095, 0.42))
     massa_total = (peso_atleta_kg or 87.0) + peso_bike
     g = 9.80665
     rho = 1.18  # densidade do ar média (~700-850m altitude SP/MG)
@@ -175,10 +178,53 @@ def estimar_potencia_fisica(modalidade, dur_min, dist_km, elev_m, peso_atleta_kg
     if modalidade == "ebike":
         p_total *= 0.58
 
+    # Ajuste leve pelo Training Effect quando presente (ex.: TE aeróbico >= 3.5 indica maior esforço relativo)
+    te_a = to_float(te_aer) or 0.0
+    te_n = to_float(te_ana) or 0.0
+    if te_a > 0 or te_n > 0:
+        fator_te = 1.0 + max(-0.08, min(0.10, (te_a - 3.0) * 0.03 + (te_n - 1.0) * 0.015))
+        p_total *= fator_te
+
     p_est = round(p_total, 1)
     if p_est < 45 or p_est > 450:
         return None
     return p_est
+
+
+
+def estimar_calorias_kcal(dur_min, pot_w, fc_med, peso_atleta_kg=87.0, modalidade="road", te_aer=None):
+    """
+    Estima gasto calórico (kcal) quando a fonte não envia calorias (ex.: Strava/sessões sem kcal no banco):
+    - Se houver potência média (W): trabalho mecânico (kJ = W * t_s / 1000) / eficiência metabólica (~0,235)
+    - Caso contrário, usa MET/FC com peso da data da sessão.
+    """
+    if not dur_min or dur_min <= 0:
+        return None
+    dur_h = dur_min / 60.0
+    if pot_w and pot_w > 0:
+        # 1 kcal = 4,184 kJ; eficiência muscular ~23,5% => ~3,6 * P_w * horas
+        kcal = (pot_w * dur_min * 60.0 / 1000.0) / 0.235 / 4.184
+        return round(kcal)
+
+    peso = peso_atleta_kg or 87.0
+    met_base = {
+        "road": 8.5,
+        "gravel": 9.0,
+        "mtb": 9.5,
+        "indoor": 7.5,
+        "ebike": 6.0,
+        "forca": 5.0,
+        "corrida": 9.8,
+        "outro": 7.5,
+    }.get(modalidade, 7.5)
+
+    if fc_med and fc_med > 55:
+        fator_fc = max(0.75, min(1.45, fc_med / 138.0))
+        met_base *= fator_fc
+    elif te_aer and to_float(te_aer):
+        met_base *= max(0.85, min(1.30, 0.85 + (to_float(te_aer) * 0.12)))
+
+    return round(met_base * peso * dur_h)
 
 
 def estimar_tss(dur_min, pot_np, pot_med, fc_med, ftp=FTP_PADRAO):
@@ -401,7 +447,7 @@ def main():
         dh = fmt_dt(r.get("data_hora"))
         if not dh:
             continue
-        mod_norm = normalizar_modalidade(r.get("modalidade"), r.get("nome_atividade"))
+        mod_norm = normalizar_modalidade(r.get("modalidade"), r.get("nome_atividade"), to_float(r.get("distancia_km")), to_float(r.get("ganho_elev_m")))
         dur = to_float(r.get("duracao_min")) or 0.0
         dist = to_float(r.get("distancia_km")) or 0.0
         elev_val = round(to_float(r.get("ganho_elev_m")) or 0.0)
@@ -411,7 +457,7 @@ def main():
             pot = pot_real
         else:
             peso_treino = obter_peso_na_data(dh[:10], historico_pesos)
-            pot = estimar_potencia_fisica(mod_norm, dur, dist, elev_val, peso_treino)
+            pot = estimar_potencia_fisica(mod_norm, dur, dist, elev_val, peso_treino, r.get("aerobic_training_effect"), r.get("anaerobic_training_effect"))
             pot_est_flag = pot is not None
         np_w = to_float(r.get("potencia_np_w"))
         if not np_w and pot_est_flag and pot:
@@ -441,7 +487,19 @@ def main():
             "fc_media": round(fc) if fc else None,
             "fc_max": round(to_float(r.get("fc_max"))) if to_float(r.get("fc_max")) else None,
             "cadencia_rpm": round(to_float(r.get("cadencia_media_rpm")), 1) if to_float(r.get("cadencia_media_rpm")) else None,
-            "calorias": round(to_float(r.get("calorias_kcal"))) if to_float(r.get("calorias_kcal")) else None,
+            "calorias": (
+                round(to_float(r.get("calorias_kcal")))
+                if to_float(r.get("calorias_kcal"))
+                else estimar_calorias_kcal(
+                    dur,
+                    pot,
+                    fc,
+                    obter_peso_na_data(dh[:10], historico_pesos),
+                    mod_norm,
+                    r.get("aerobic_training_effect"),
+                )
+            ),
+            "calorias_estimadas": not bool(to_float(r.get("calorias_kcal"))),
             "eficiencia": ef,
             "tss": tss,
             "training_load": round(to_float(r.get("training_load_garmin")), 1) if to_float(r.get("training_load_garmin")) else None,
@@ -454,7 +512,7 @@ def main():
         dh = fmt_dt(r.get("data_hora"))
         if not dh:
             continue
-        mod_norm = normalizar_modalidade(r.get("modalidade"), r.get("nome_atividade"))
+        mod_norm = normalizar_modalidade(r.get("modalidade"), r.get("nome_atividade"), to_float(r.get("distancia_km")), to_float(r.get("ganho_elev_m")))
         dur = to_float(r.get("duracao_min")) or 0.0
         if dur < 1.0:
             continue
@@ -466,7 +524,7 @@ def main():
             pot = pot_real
         else:
             peso_treino = obter_peso_na_data(dh[:10], historico_pesos)
-            pot = estimar_potencia_fisica(mod_norm, dur, dist, elev_val, peso_treino)
+            pot = estimar_potencia_fisica(mod_norm, dur, dist, elev_val, peso_treino, r.get("aerobic_training_effect"), r.get("anaerobic_training_effect"))
             pot_est_flag = pot is not None
         np_w = to_float(r.get("potencia_np_w"))
         if not np_w and pot_est_flag and pot:
@@ -495,7 +553,15 @@ def main():
             "fc_media": round(fc) if fc else None,
             "fc_max": round(to_float(r.get("fc_max"))) if to_float(r.get("fc_max")) else None,
             "cadencia_rpm": round(to_float(r.get("cadencia_media_rpm")), 1) if to_float(r.get("cadencia_media_rpm")) else None,
-            "calorias": None,
+            "calorias": estimar_calorias_kcal(
+                dur,
+                pot,
+                fc,
+                obter_peso_na_data(dh[:10], historico_pesos),
+                mod_norm,
+                None,
+            ),
+            "calorias_estimadas": True,
             "eficiencia": ef,
             "tss": round(tss, 1),
             "training_load": None,
