@@ -13,118 +13,10 @@ st.set_page_config(
     initial_sidebar_state="collapsed",
 )
 
-st.markdown(
-    """
-    <style>
-        .block-container {
-            padding-top: 0.95rem;
-            padding-bottom: 2.2rem;
-            max-width: 1400px;
-        }
-        h1 {
-            font-size: 1.48rem !important;
-            margin-bottom: 0.05rem !important;
-        }
-        h2 {
-            font-size: 1.08rem !important;
-            margin-top: 0.55rem !important;
-            margin-bottom: 0.35rem !important;
-        }
-        h3 {
-            font-size: 0.94rem !important;
-            margin-top: 0.25rem !important;
-            margin-bottom: 0.25rem !important;
-        }
-        [data-testid="stMetricValue"] {
-            font-size: 1.24rem !important;
-            font-weight: 700 !important;
-        }
-        [data-testid="stMetricLabel"] {
-            font-size: 0.76rem !important;
-        }
-        [data-testid="stMetricDelta"] {
-            font-size: 0.72rem !important;
-        }
-        div[data-testid="stMetric"] {
-            background-color: rgba(128, 128, 128, 0.06);
-            border: 1px solid rgba(128, 128, 128, 0.16);
-            padding: 0.52rem 0.72rem;
-            border-radius: 0.55rem;
-        }
-        .info-card {
-            background-color: rgba(128, 128, 128, 0.05);
-            border: 1px solid rgba(128, 128, 128, 0.16);
-            border-radius: 0.65rem;
-            padding: 0.78rem 0.92rem;
-            margin-bottom: 0.7rem;
-        }
-        .info-card-title {
-            font-size: 0.96rem;
-            font-weight: 700;
-            margin-bottom: 0.25rem;
-        }
-        .info-card-sub {
-            font-size: 0.79rem;
-            opacity: 0.82;
-        }
-        .feed-card {
-            background-color: rgba(128, 128, 128, 0.04);
-            border: 1px solid rgba(128, 128, 128, 0.18);
-            border-left: 4px solid #fc4c02;
-            border-radius: 0.65rem;
-            padding: 0.9rem 1.05rem;
-            margin-bottom: 0.85rem;
-        }
-        .feed-card-garmin {
-            border-left-color: #007cc3;
-        }
-        .ai-box {
-            background-color: rgba(37, 99, 235, 0.07);
-            border: 1px solid rgba(37, 99, 235, 0.24);
-            border-radius: 0.55rem;
-            padding: 0.65rem 0.8rem;
-            margin-top: 0.55rem;
-            font-size: 0.86rem;
-        }
-        .bio-header-box {
-            background: linear-gradient(90deg, rgba(15, 76, 129, 0.12), rgba(128, 128, 128, 0.05));
-            border: 1px solid rgba(128, 128, 128, 0.2);
-            border-radius: 0.65rem;
-            padding: 0.75rem 1.0rem;
-            margin-bottom: 0.75rem;
-        }
-        .zone-row {
-            margin-bottom: 0.45rem;
-        }
-        .zone-label {
-            display: flex;
-            justify-content: space-between;
-            font-size: 0.82rem;
-            margin-bottom: 0.14rem;
-        }
-        .zone-track {
-            width: 100%;
-            height: 12px;
-            background-color: rgba(128, 128, 128, 0.18);
-            border-radius: 4px;
-            overflow: hidden;
-        }
-        .zone-fill {
-            height: 100%;
-            border-radius: 4px;
-        }
-        .stTabs [data-baseweb="tab"] {
-            font-size: 0.84rem;
-            padding-top: 0.35rem;
-            padding-bottom: 0.35rem;
-        }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
-
 
 def get_secret_or_env(key: str) -> str:
+    if key == "GEMINI_API_KEY" and st.session_state.get("custom_gemini_key"):
+        return str(st.session_state["custom_gemini_key"]).strip()
     val = ""
     try:
         if key in st.secrets:
@@ -134,6 +26,171 @@ def get_secret_or_env(key: str) -> str:
     if not val:
         val = os.getenv(key, "")
     return val.strip().strip('"').strip("'")
+
+
+def apply_theme_css(theme_name: str) -> None:
+    themes = {
+        "Dark (Padrão Pro)": {
+            "bg": "#0e1117",
+            "secondary_bg": "#161b22",
+            "text": "#f0f6fc",
+            "muted": "#9ba3af",
+            "border": "rgba(240, 246, 252, 0.14)",
+            "accent": "#fc4c02",
+            "ai_bg": "rgba(56, 189, 248, 0.10)",
+            "ai_border": "rgba(56, 189, 248, 0.35)",
+        },
+        "Strava Dark": {
+            "bg": "#121212",
+            "secondary_bg": "#1e1e1e",
+            "text": "#ffffff",
+            "muted": "#b0b0b0",
+            "border": "rgba(252, 76, 2, 0.28)",
+            "accent": "#fc4c02",
+            "ai_bg": "rgba(252, 76, 2, 0.10)",
+            "ai_border": "rgba(252, 76, 2, 0.38)",
+        },
+        "Garmin Dark Blue": {
+            "bg": "#0b1320",
+            "secondary_bg": "#111d30",
+            "text": "#e6f1ff",
+            "muted": "#94a3b8",
+            "border": "rgba(0, 124, 195, 0.30)",
+            "accent": "#007cc3",
+            "ai_bg": "rgba(0, 124, 195, 0.14)",
+            "ai_border": "rgba(0, 124, 195, 0.42)",
+        },
+        "Claro (Clean)": {
+            "bg": "#ffffff",
+            "secondary_bg": "#f8fafc",
+            "text": "#0f172a",
+            "muted": "#475569",
+            "border": "rgba(15, 23, 42, 0.14)",
+            "accent": "#fc4c02",
+            "ai_bg": "rgba(37, 99, 235, 0.07)",
+            "ai_border": "rgba(37, 99, 235, 0.25)",
+        },
+    }
+    t = themes.get(theme_name, themes["Dark (Padrão Pro)"])
+    st.markdown(
+        f"""
+        <style>
+            .stApp {{
+                background-color: {t["bg"]};
+                color: {t["text"]};
+            }}
+            .block-container {{
+                padding-top: 0.9rem;
+                padding-bottom: 2.2rem;
+                max-width: 1400px;
+            }}
+            h1, h2, h3, p, span, label, div {{
+                color: {t["text"]};
+            }}
+            h1 {{
+                font-size: 1.48rem !important;
+                margin-bottom: 0.05rem !important;
+            }}
+            h2 {{
+                font-size: 1.08rem !important;
+                margin-top: 0.55rem !important;
+                margin-bottom: 0.35rem !important;
+            }}
+            h3 {{
+                font-size: 0.94rem !important;
+                margin-top: 0.25rem !important;
+                margin-bottom: 0.25rem !important;
+            }}
+            [data-testid="stMetricValue"] {{
+                font-size: 1.24rem !important;
+                font-weight: 700 !important;
+            }}
+            [data-testid="stMetricLabel"] {{
+                font-size: 0.76rem !important;
+                color: {t["muted"]} !important;
+            }}
+            [data-testid="stMetricDelta"] {{
+                font-size: 0.72rem !important;
+            }}
+            div[data-testid="stMetric"] {{
+                background-color: {t["secondary_bg"]};
+                border: 1px solid {t["border"]};
+                padding: 0.52rem 0.72rem;
+                border-radius: 0.55rem;
+            }}
+            .info-card {{
+                background-color: {t["secondary_bg"]};
+                border: 1px solid {t["border"]};
+                border-radius: 0.65rem;
+                padding: 0.78rem 0.92rem;
+                margin-bottom: 0.7rem;
+            }}
+            .info-card-title {{
+                font-size: 0.96rem;
+                font-weight: 700;
+                margin-bottom: 0.25rem;
+            }}
+            .info-card-sub {{
+                font-size: 0.79rem;
+                color: {t["muted"]};
+            }}
+            .feed-card {{
+                background-color: {t["secondary_bg"]};
+                border: 1px solid {t["border"]};
+                border-left: 4px solid #fc4c02;
+                border-radius: 0.65rem;
+                padding: 0.85rem 1.0rem;
+                margin-bottom: 0.65rem;
+            }}
+            .feed-card-garmin {{
+                border-left-color: #007cc3;
+            }}
+            .ai-box {{
+                background-color: {t["ai_bg"]};
+                border: 1px solid {t["ai_border"]};
+                border-radius: 0.55rem;
+                padding: 0.72rem 0.88rem;
+                margin-top: 0.45rem;
+                font-size: 0.88rem;
+                line-height: 1.45;
+            }}
+            .bio-header-box {{
+                background-color: {t["secondary_bg"]};
+                border: 1px solid {t["border"]};
+                border-left: 4px solid {t["accent"]};
+                border-radius: 0.65rem;
+                padding: 0.75rem 1.0rem;
+                margin-bottom: 0.75rem;
+            }}
+            .zone-row {{
+                margin-bottom: 0.45rem;
+            }}
+            .zone-label {{
+                display: flex;
+                justify-content: space-between;
+                font-size: 0.82rem;
+                margin-bottom: 0.14rem;
+            }}
+            .zone-track {{
+                width: 100%;
+                height: 12px;
+                background-color: rgba(128, 128, 128, 0.22);
+                border-radius: 4px;
+                overflow: hidden;
+            }}
+            .zone-fill {{
+                height: 100%;
+                border-radius: 4px;
+            }}
+            .stTabs [data-baseweb="tab"] {{
+                font-size: 0.84rem;
+                padding-top: 0.35rem;
+                padding-bottom: 0.35rem;
+            }}
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
 
 
 def get_database_url() -> str:
@@ -163,6 +220,36 @@ def trigger_github_sync() -> tuple[bool, str]:
     if resp.status_code == 204:
         return True, "Sincronização iniciada na nuvem! Aguarde ~30-45s e toque em Recarregar."
     return False, f"Erro ao acionar GitHub Actions ({resp.status_code}): {resp.text}"
+
+
+def call_gemini_text(prompt: str, api_key: str) -> tuple[bool, str]:
+    if not api_key:
+        return False, "Chave GEMINI_API_KEY ausente."
+    models = ["gemini-2.5-flash", "gemini-2.0-flash"]
+    last_err = ""
+    for model_name in models:
+        try:
+            r = requests.post(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}",
+                json={"contents": [{"parts": [{"text": prompt}]}]},
+                timeout=18,
+            )
+            if r.status_code == 200:
+                data = r.json()
+                txt = (
+                    data.get("candidates", [{}])[0]
+                    .get("content", {})
+                    .get("parts", [{}])[0]
+                    .get("text", "")
+                    .strip()
+                )
+                if txt:
+                    return True, txt
+            else:
+                last_err = f"HTTP {r.status_code}: {r.text[:160]}"
+        except Exception as exc:
+            last_err = str(exc)
+    return False, last_err or "Falha desconhecida ao consultar Gemini."
 
 
 def fmt_val(val: float | None, suffix: str = "", dec: int = 0, fallback: str = "—") -> str:
@@ -655,7 +742,6 @@ def render_activity_detail_view(
     ftp_ref: int,
     peso_wkg: float,
 ) -> None:
-    """Layout padronizado (estilo Garmin) compartilhado entre Strava e Garmin."""
     st.subheader(f"{badge_icon} Atividades {source_name} — Performance, Zonas, Curva de Potência e W/kg")
     if df_source.empty:
         st.info(f"Nenhuma atividade encontrada para {source_name} no filtro atual.")
@@ -809,161 +895,137 @@ def render_activity_detail_view(
     )
 
 
-def gerar_comentario_treino(
-    row: pd.Series,
-    saude_row: pd.Series | None,
-    use_gemini: bool,
-) -> str:
-    nome = row.get("nome_limpo", "Treino")
-    mod = row.get("modalidade", "Ciclismo")
-    km = float(row.get("distancia_km") or 0.0)
-    dur_min = float(row.get("duracao_min") or 0.0)
-    elev = float(row.get("elevacao_m") or 0.0)
-    pot = row.get("potencia_media_w")
-    np_w = row.get("potencia_np_w")
-    fc = row.get("fc_media")
-    ef = row.get("eficiencia_w_bpm")
-    carga = row.get("carga_efetiva")
-
-    contexto_saude = ""
-    if saude_row is not None and not saude_row.empty:
-        sono_m = saude_row.get("sono_total_min")
-        hrv_v = saude_row.get("hrv_ultima_noite_ms")
-        rd_v = saude_row.get("training_readiness_score")
-        contexto_saude = (
-            f"Sono: {fmt_val(sono_m, ' min', 0)} | "
-            f"HRV: {fmt_val(hrv_v, ' ms', 0)} | "
-            f"Prontidão: {fmt_val(rd_v, '', 0)}"
-        )
-
-    if use_gemini:
-        api_key = get_secret_or_env("GEMINI_API_KEY")
-        if api_key:
-            prompt = (
-                "Você é um treinador de ciclismo de resistência. Escreva um comentário curto (2 a 3 frases diretas, "
-                "em português, sem enrolação) avaliando esta sessão e o contexto de recuperação:\n"
-                f"Atividade: {nome} ({mod}) | Distância: {km:.1f} km | Duração: {dur_min:.0f} min | Elevação: {elev:.0f} m\n"
-                f"Potência média: {fmt_val(pot, ' W', 0)} | NP: {fmt_val(np_w, ' W', 0)} | "
-                f"FC média: {fmt_val(fc, ' bpm', 0)} | Eficiência: {fmt_val(ef, ' W/bpm', 2)} | Carga: {fmt_val(carga, '', 0)}\n"
-                f"Contexto diário: {contexto_saude or 'Sem dado diário vinculado'}"
-            )
-            try:
-                r = requests.post(
-                    f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={api_key}",
-                    json={"contents": [{"parts": [{"text": prompt}]}]},
-                    timeout=12,
-                )
-                if r.status_code == 200:
-                    data = r.json()
-                    txt = (
-                        data.get("candidates", [{}])[0]
-                        .get("content", {})
-                        .get("parts", [{}])[0]
-                        .get("text", "")
-                        .strip()
-                    )
-                    if txt:
-                        return txt
-            except Exception:
-                pass
-
-    partes = [
-        f"Sessão de **{km:.1f} km** em **{dur_min:.0f} min** ({elev:.0f} m de subida, carga ~{fmt_val(carga, '', 0)})."
-    ]
-    if pd.notna(pot) and pd.notna(fc) and float(fc) > 0:
-        partes.append(
-            f"Potência média de **{float(pot):.0f} W** com FC média de **{float(fc):.0f} bpm** "
-            f"(eficiência de **{float(pot)/float(fc):.2f} W/bpm**)."
-        )
-    elif pd.notna(pot):
-        partes.append(f"Potência média registrada de **{float(pot):.0f} W**.")
-    elif pd.notna(fc):
-        partes.append(f"Frequência cardíaca média de **{float(fc):.0f} bpm**.")
-
-    if contexto_saude:
-        partes.append(f"Recuperação associada: {contexto_saude}.")
-    else:
-        partes.append("Boa sessão para manter consistência de base e controle de fadiga.")
-    return " ".join(partes)
-
-
-def avaliar_evolucao_treino(treino_row: pd.Series, ref_df: pd.DataFrame) -> tuple[str, list[str]]:
-    if ref_df.empty:
+def comparar_com_ultimo_treino(row: pd.Series, prev_row: pd.Series | None) -> tuple[str, str]:
+    """Compara a sessão atual contra o treino anterior da mesma modalidade e retorna (selo, resumo_fatos)."""
+    if prev_row is None or prev_row.empty:
         return (
-            "Primeira ocorrência registrada neste trajeto",
-            ["Não há treinos anteriores no mesmo trajeto para comparar evolução."],
+            "🆕 Primeira sessão registrada nesta modalidade",
+            "Sem treino anterior na mesma modalidade para comparar evolução direta.",
         )
 
+    dt_ant = prev_row["data_hora_sp"].strftime("%d/%m") if pd.notna(prev_row.get("data_hora_sp")) else "anterior"
+    nome_ant = prev_row.get("nome_limpo", "treino anterior")
     pontos = 0
-    sinais: list[str] = []
+    detalhes = []
 
-    vel_t = treino_row.get("vel_media_kmh")
-    vel_ref = ref_df["vel_media_kmh"].mean()
-    if pd.notna(vel_t) and pd.notna(vel_ref) and vel_ref > 0:
-        diff_vel = float(vel_t) - float(vel_ref)
-        pct_vel = (diff_vel / float(vel_ref)) * 100
-        if diff_vel > 0.2:
+    pot_c, pot_p = row.get("potencia_media_w"), prev_row.get("potencia_media_w")
+    if pd.notna(pot_c) and pd.notna(pot_p) and float(pot_p) > 0:
+        diff_p = float(pot_c) - float(pot_p)
+        if diff_p >= 4:
             pontos += 1
-            sinais.append(f"Velocidade {diff_vel:+.1f} km/h ({pct_vel:+.1f}%) acima da média anterior ({vel_ref:.1f} km/h).")
-        elif diff_vel < -0.2:
+        elif diff_p <= -5:
             pontos -= 1
-            sinais.append(f"Velocidade {diff_vel:+.1f} km/h ({pct_vel:+.1f}%) abaixo da média anterior ({vel_ref:.1f} km/h).")
-        else:
-            sinais.append(f"Velocidade estável em relação à média anterior ({vel_t:.1f} vs {vel_ref:.1f} km/h).")
+        detalhes.append(f"Potência: {float(pot_c):.0f}W vs {float(pot_p):.0f}W ({diff_p:+.0f}W)")
 
-    ef_t = treino_row.get("eficiencia_w_bpm")
-    ef_ref = ref_df["eficiencia_w_bpm"].mean()
-    if pd.notna(ef_t) and pd.notna(ef_ref) and ef_ref > 0:
-        diff_ef = float(ef_t) - float(ef_ref)
-        pct_ef = (diff_ef / float(ef_ref)) * 100
-        if diff_ef > 0.03:
+    vel_c, vel_p = row.get("vel_media_kmh"), prev_row.get("vel_media_kmh")
+    if pd.notna(vel_c) and pd.notna(vel_p) and float(vel_p) > 0:
+        diff_v = float(vel_c) - float(vel_p)
+        if diff_v >= 0.4:
             pontos += 1
-            sinais.append(f"Eficiência W/bpm {diff_ef:+.2f} ({pct_ef:+.1f}%) superior à média anterior ({ef_ref:.2f}).")
-        elif diff_ef < -0.03:
+        elif diff_v <= -0.5:
             pontos -= 1
-            sinais.append(f"Eficiência W/bpm {diff_ef:+.2f} ({pct_ef:+.1f}%) inferior à média anterior ({ef_ref:.2f}).")
-        else:
-            sinais.append(f"Eficiência W/bpm alinhada à média anterior ({ef_t:.2f} vs {ef_ref:.2f}).")
+        detalhes.append(f"Vel.: {float(vel_c):.1f} vs {float(vel_p):.1f} km/h ({diff_v:+.1f})")
 
-    pot_t = treino_row.get("potencia_media_w")
-    pot_ref = ref_df["potencia_media_w"].mean()
-    if pd.notna(pot_t) and pd.notna(pot_ref) and pot_ref > 0:
-        diff_pot = float(pot_t) - float(pot_ref)
-        pct_pot = (diff_pot / float(pot_ref)) * 100
-        sinais.append(f"Potência média de {pot_t:.0f} W vs {pot_ref:.0f} W ({pct_pot:+.1f}%) na média anterior.")
-
-    fc_t = treino_row.get("fc_media")
-    fc_ref = ref_df["fc_media"].mean()
-    if pd.notna(fc_t) and pd.notna(fc_ref) and fc_ref > 0:
-        diff_fc = float(fc_t) - float(fc_ref)
-        if diff_fc <= -2.0:
+    ef_c, ef_p = row.get("eficiencia_w_bpm"), prev_row.get("eficiencia_w_bpm")
+    if pd.notna(ef_c) and pd.notna(ef_p) and float(ef_p) > 0:
+        diff_ef = float(ef_c) - float(ef_p)
+        if diff_ef >= 0.03:
             pontos += 1
-            sinais.append(f"FC média {diff_fc:+.0f} bpm menor que a média anterior ({fc_ref:.0f} bpm).")
-        elif diff_fc >= 3.0:
+        elif diff_ef <= -0.04:
             pontos -= 1
-            sinais.append(f"FC média {diff_fc:+.0f} bpm acima da média anterior ({fc_ref:.0f} bpm).")
-        else:
-            sinais.append(f"FC média próxima à média anterior ({fc_t:.0f} vs {fc_ref:.0f} bpm).")
+        detalhes.append(f"Eficiência: {float(ef_c):.2f} vs {float(ef_p):.2f} W/bpm ({diff_ef:+.2f})")
+
+    fc_c, fc_p = row.get("fc_media"), prev_row.get("fc_media")
+    if pd.notna(fc_c) and pd.notna(fc_p) and float(fc_p) > 0:
+        diff_fc = float(fc_c) - float(fc_p)
+        detalhes.append(f"FC: {float(fc_c):.0f} vs {float(fc_p):.0f} bpm ({diff_fc:+.0f})")
+
+    km_c, km_p = float(row.get("distancia_km") or 0.0), float(prev_row.get("distancia_km") or 0.0)
+    if km_p > 0:
+        detalhes.append(f"Dist.: {km_c:.1f} vs {km_p:.1f} km")
 
     if pontos >= 1:
-        veredito = "Evoluiu em relação ao histórico do trajeto"
+        selo = "🔥 EVOLUIU · Melhor que o último treino"
     elif pontos <= -1:
-        veredito = "Abaixo da média do trajeto (possível fadiga, vento/terreno ou giro leve)"
+        selo = "⚠️ PUXÃO DE ORELHA · Abaixo do último treino"
     else:
-        veredito = "Desempenho consistente / estável no trajeto"
+        selo = "⚖️ NA MÉDIA · Ritmo estável vs. último treino"
 
-    return veredito, sinais
+    resumo_fatos = f"Comparado a '{nome_ant}' ({dt_ant}): " + (" · ".join(detalhes) if detalhes else "mesma faixa de esforço.")
+    return selo, resumo_fatos
+
+
+@st.cache_data(ttl=600)
+def gerar_comentario_feed_cached(
+    act_key: str,
+    nome: str,
+    mod: str,
+    km: float,
+    dur_min: float,
+    elev: float,
+    pot_str: str,
+    fc_str: str,
+    ef_str: str,
+    selo_evo: str,
+    resumo_evo: str,
+    contexto_saude: str,
+    use_gemini: bool,
+    api_key: str,
+) -> str:
+    if use_gemini and api_key:
+        prompt = (
+            "Você é o treinador de ciclismo de Carlos Eduardo. Seja DIRETO, sem enrolação, em 2 a 3 frases curtas em português.\n"
+            "Regras obrigatórias:\n"
+            "1. Diga logo na primeira frase se o treino foi BOM (evoluiu), MÉDIO (manteve) ou ABAIXO do último treino.\n"
+            "2. Use tom de incentivo real quando houver evolução, ou dê um puxão de orelha construtivo e direto se caiu o rendimento (a menos que sono/HRV indiquem fadiga).\n"
+            "3. Cite os números reais da comparação com o treino anterior.\n\n"
+            f"Treino atual: {nome} ({mod}) | {km:.1f} km | {dur_min:.0f} min | {elev:.0f} m subida | Potência: {pot_str} | FC: {fc_str} | Eficiência: {ef_str}\n"
+            f"Veredito técnico vs último treino: {selo_evo} — {resumo_evo}\n"
+            f"Recuperação no dia: {contexto_saude or 'Sem dados de sono/HRV vinculados'}"
+        )
+        ok, resp_txt = call_gemini_text(prompt, api_key)
+        if ok:
+            return resp_txt
+
+    # Fallback local direto com incentivo ou puxão de orelha
+    if "EVOLUIU" in selo_evo:
+        abertura = f"**Treino muito bom! Você evoluiu em relação ao último.** {resumo_evo}."
+        fechamento = "Excelente resposta fisiológica — continue sustentando essa consistência sem pular a recuperação."
+    elif "PUXÃO DE ORELHA" in selo_evo:
+        abertura = f"**Atenção (puxão de orelha): treino abaixo do último.** {resumo_evo}."
+        fechamento = (
+            f"Como sua recuperação estava ({contexto_saude}), vale checar se faltou descanso ou combustível antes de forçar."
+            if contexto_saude
+            else "Se não foi giro regenerativo planejado, faltou intensidade — ajuste o sono e a alimentação para voltar firme no próximo."
+        )
+    else:
+        abertura = f"**Treino na média, ritmo estável.** {resumo_evo}."
+        fechamento = "Sessão sólida para manter o lastro aeróbico; no próximo treino-chave dá para buscar um degrau acima."
+
+    return f"{abertura} {fechamento}"
 
 
 # ==============================================================================
-# CABEÇALHO E CONTROLES GLOBAIS
+# CABEÇALHO, SELETOR DE TEMA E CONFIGURAÇÃO DE IA
 # ==============================================================================
-col_h1, col_h2, col_h3 = st.columns([4.5, 1.4, 1.1])
+if "ui_theme" not in st.session_state:
+    st.session_state["ui_theme"] = "Dark (Padrão Pro)"
+
+col_h1, col_h2, col_h3, col_h4 = st.columns([3.8, 1.5, 1.3, 1.0])
 with col_h1:
     st.title("🚴 Treinador Virtual · Híbrido")
     st.caption("Neon PostgreSQL · Strava + Garmin Forerunner 965 + Relaxmedic")
 with col_h2:
-    st.write("")
+    tema_sel = st.selectbox(
+        "Tema visual",
+        options=["Dark (Padrão Pro)", "Strava Dark", "Garmin Dark Blue", "Claro (Clean)"],
+        index=["Dark (Padrão Pro)", "Strava Dark", "Garmin Dark Blue", "Claro (Clean)"].index(st.session_state["ui_theme"]),
+        label_visibility="collapsed",
+    )
+    if tema_sel != st.session_state["ui_theme"]:
+        st.session_state["ui_theme"] = tema_sel
+        st.rerun()
+with col_h3:
     if st.button("🔄 Sincronizar Nuvem", use_container_width=True):
         ok, msg = trigger_github_sync()
         if ok:
@@ -971,10 +1033,31 @@ with col_h2:
             st.cache_data.clear()
         else:
             st.error(msg)
-with col_h3:
-    st.write("")
+with col_h4:
     if st.button("↻ Recarregar", use_container_width=True):
         st.cache_data.clear()
+        st.rerun()
+
+apply_theme_css(st.session_state["ui_theme"])
+
+with st.expander("⚙️ Configuração da IA (Gemini API Key)", expanded=False):
+    api_atual = get_secret_or_env("GEMINI_API_KEY")
+    if api_atual:
+        st.success("✅ `GEMINI_API_KEY` detectada e ativa para o Feed e o Chatbot.")
+    else:
+        st.warning(
+            "⚠️ `GEMINI_API_KEY` não encontrada nos Secrets do Streamlit. "
+            "Para ativar definitivamente, adicione `GEMINI_API_KEY = \"sua_chave\"` em **Settings → Secrets** no Streamlit Cloud, "
+            "ou cole abaixo para testar agora nesta sessão:"
+        )
+    key_input = st.text_input(
+        "Cole sua Gemini API Key (opcional na sessão)",
+        value=st.session_state.get("custom_gemini_key", ""),
+        type="password",
+        placeholder="AIzaSy...",
+    )
+    if key_input != st.session_state.get("custom_gemini_key", ""):
+        st.session_state["custom_gemini_key"] = key_input.strip()
         st.rerun()
 
 db_url = get_database_url()
@@ -1056,7 +1139,7 @@ peso_atual_wkg = (
 )
 
 # ==============================================================================
-# NAVEGAÇÃO PRINCIPAL HÍBRIDA (7 ABAS)
+# NAVEGAÇÃO PRINCIPAL HÍBRIDA (7 ABAS — SEM COMPARATIVOS, COM CHATBOT IA)
 # ==============================================================================
 (
     tab_visao,
@@ -1065,7 +1148,7 @@ peso_atual_wkg = (
     tab_garmin_ativ,
     tab_saude,
     tab_bio,
-    tab_comp,
+    tab_chat,
 ) = st.tabs(
     [
         "📊 Visão Geral",
@@ -1074,7 +1157,7 @@ peso_atual_wkg = (
         "🔵 Atividades Garmin",
         "💤 Saúde & Sono",
         "🧬 Composição Corporal",
-        "⚖️ Comparativos",
+        "💬 Treinador IA (Chat)",
     ]
 )
 
@@ -1181,66 +1264,118 @@ with tab_visao:
 
 
 # ==============================================================================
-# ABA 2: FEED DE ATIVIDADES + COMENTÁRIOS DE IA
+# ABA 2: FEED DE ATIVIDADES (EVOLUÇÃO VS ÚLTIMO + INCENTIVO / PUXÃO DE ORELHA)
 # ==============================================================================
 with tab_feed:
-    st.subheader("Feed de Atividades com Análise / Comentário de IA")
-    f_c1, f_c2, f_c3 = st.columns([2.2, 2.2, 3.6])
+    st.subheader("Feed de Atividades — Evolução vs. Último Treino")
+    gemini_key = get_secret_or_env("GEMINI_API_KEY")
+
+    f_c1, f_c2, f_c3 = st.columns([2.1, 2.5, 3.4])
     with f_c1:
         fonte_feed = st.selectbox(
-            "Origem das atividades no feed",
-            options=["Todas (Strava + Garmin)", "Apenas Strava", "Apenas Garmin"],
+            "Fonte no feed",
+            options=["Apenas Strava", "Apenas Garmin", "Todas (Strava + Garmin)"],
             index=0,
         )
     with f_c2:
         usar_ia_gemini = st.toggle(
-            "Usar Gemini API nos comentários",
-            value=bool(get_secret_or_env("GEMINI_API_KEY")),
-            help="Se GEMINI_API_KEY estiver configurada, gera comentário via IA; caso contrário, usa análise local automática.",
+            "Ativar IA Gemini nos comentários",
+            value=bool(gemini_key),
         )
+        if usar_ia_gemini and not gemini_key:
+            st.caption("⚠️ Sem GEMINI_API_KEY: usando análise direta local.")
+        elif usar_ia_gemini and gemini_key:
+            st.caption("🤖 IA Gemini ativa.")
+        else:
+            st.caption("⚙️ Modo analítico direto ativo.")
     with f_c3:
-        qtd_feed = st.slider("Quantidade de cartões no feed", min_value=3, max_value=20, value=6)
+        qtd_feed = st.slider("Quantidade de treinos no feed", min_value=3, max_value=15, value=5)
 
-    if fonte_feed == "Apenas Garmin" and not df_ga_filt.empty:
-        feed_df = df_ga_filt.copy()
-        feed_df["fonte_label"] = "garmin"
+    if fonte_feed == "Apenas Garmin":
+        base_feed = df_garmin_ativ.copy()
+        if not base_feed.empty:
+            base_feed["fonte_label"] = "garmin"
+            base_feed["carga_efetiva"] = base_feed["training_load_garmin"].fillna((base_feed["duracao_h"] * 50.0).round(1))
     elif fonte_feed == "Apenas Strava":
-        feed_df = df_filt.copy()
+        base_feed = df.copy()
     else:
-        partes_feed = []
-        if not df_filt.empty:
-            partes_feed.append(df_filt.copy())
-        if not df_ga_filt.empty:
-            g_tmp = df_ga_filt.copy()
+        partes_f = []
+        if not df.empty:
+            partes_f.append(df.copy())
+        if not df_garmin_ativ.empty:
+            g_tmp = df_garmin_ativ.copy()
             g_tmp["fonte_label"] = "garmin"
             g_tmp["carga_efetiva"] = g_tmp["training_load_garmin"].fillna((g_tmp["duracao_h"] * 50.0).round(1))
-            partes_feed.append(g_tmp)
-        feed_df = pd.concat(partes_feed, ignore_index=True) if partes_feed else pd.DataFrame()
-        if not feed_df.empty and "data_hora_sp" in feed_df.columns:
-            feed_df = feed_df.sort_values("data_hora_sp", ascending=False).reset_index(drop=True)
+            partes_f.append(g_tmp)
+        base_feed = pd.concat(partes_f, ignore_index=True) if partes_f else pd.DataFrame()
+        if not base_feed.empty and "data_hora_sp" in base_feed.columns:
+            base_feed = base_feed.sort_values("data_hora_sp", ascending=False).reset_index(drop=True)
 
-    if feed_df.empty:
-        st.info("Nenhuma atividade encontrada para montar o feed.")
+    # Aplica filtros de modalidade/busca no feed mantendo histórico completo para achar o treino anterior
+    feed_visivel = base_feed.copy()
+    if not feed_visivel.empty and modalidades_sel:
+        feed_visivel = feed_visivel[feed_visivel["modalidade"].isin(modalidades_sel)]
+    if not feed_visivel.empty and busca_nome.strip():
+        termo = busca_nome.strip().lower()
+        feed_visivel = feed_visivel[feed_visivel["nome_limpo"].str.lower().str.contains(termo, regex=False)]
+
+    if feed_visivel.empty:
+        st.info("Nenhuma atividade encontrada para exibir no feed.")
     else:
         saude_by_date = (
             df_garmin_saude.set_index("data").to_dict(orient="index")
             if not df_garmin_saude.empty
             else {}
         )
-        for _, r_act in feed_df.head(qtd_feed).iterrows():
+        for idx_f, r_act in feed_visivel.head(qtd_feed).iterrows():
             is_garmin = str(r_act.get("fonte_label", "")).lower() == "garmin"
             card_cls = "feed-card feed-card-garmin" if is_garmin else "feed-card"
             badge = "🔵 Garmin" if is_garmin else "🟠 Strava"
             dt_str = r_act["data_hora_sp"].strftime("%d/%m/%Y · %H:%M") if pd.notna(r_act.get("data_hora_sp")) else ""
+
+            # Busca o treino imediatamente anterior na mesma modalidade e mesma fonte
+            anteriores_mesma_mod = base_feed[
+                (base_feed["data_hora_sp"] < r_act["data_hora_sp"])
+                & (base_feed["modalidade"] == r_act["modalidade"])
+                & (base_feed["fonte_label"] == r_act["fonte_label"])
+            ]
+            prev_act = anteriores_mesma_mod.iloc[0] if not anteriores_mesma_mod.empty else None
+            selo_evo, resumo_evo = comparar_com_ultimo_treino(r_act, prev_act)
+
             d_key = r_act.get("data")
-            s_row = pd.Series(saude_by_date[d_key]) if d_key in saude_by_date else None
-            comentario = gerar_comentario_treino(r_act, s_row, use_gemini=usar_ia_gemini)
+            ctx_saude = ""
+            if d_key in saude_by_date:
+                sd = saude_by_date[d_key]
+                ctx_saude = (
+                    f"Sono {fmt_val(sd.get('sono_total_min'), 'm', 0)} · "
+                    f"HRV {fmt_val(sd.get('hrv_ultima_noite_ms'), 'ms', 0)} · "
+                    f"Readiness {fmt_val(sd.get('training_readiness_score'), '', 0)}"
+                )
+
+            act_uid = f"{r_act.get('fonte_label')}_{r_act.get('id_externo', r_act.get('id_garmin', idx_f))}_{usar_ia_gemini}"
+            comentario = gerar_comentario_feed_cached(
+                act_key=act_uid,
+                nome=str(r_act.get("nome_limpo", "Treino")),
+                mod=str(r_act.get("modalidade", "Ciclismo")),
+                km=float(r_act.get("distancia_km") or 0.0),
+                dur_min=float(r_act.get("duracao_min") or 0.0),
+                elev=float(r_act.get("elevacao_m") or 0.0),
+                pot_str=fmt_val(r_act.get("potencia_media_w"), " W", 0),
+                fc_str=fmt_val(r_act.get("fc_media"), " bpm", 0),
+                ef_str=fmt_val(r_act.get("eficiencia_w_bpm"), " W/bpm", 2),
+                selo_evo=selo_evo,
+                resumo_evo=resumo_evo,
+                contexto_saude=ctx_saude,
+                use_gemini=usar_ia_gemini,
+                api_key=gemini_key,
+            )
 
             st.markdown(
                 f"""
                 <div class="{card_cls}">
-                    <div class="info-card-sub">{badge} · {dt_str} · <strong>{r_act.get('modalidade', '')}</strong></div>
+                    <div class="info-card-sub">{badge} · {dt_str} · <strong>{r_act.get('modalidade', '')}</strong> · <strong>{selo_evo}</strong></div>
                     <div class="info-card-title">{r_act.get('nome_limpo', 'Atividade')}</div>
+                    <div class="info-card-sub">{resumo_evo}</div>
                 </div>
                 """,
                 unsafe_allow_html=True,
@@ -1255,7 +1390,7 @@ with tab_feed:
             st.markdown(
                 f"""
                 <div class="ai-box">
-                    <strong>🤖 Comentário do Treinador IA:</strong> {comentario}
+                    <strong>🎙️ Feedback do Treinador:</strong> {comentario}
                 </div>
                 """,
                 unsafe_allow_html=True,
@@ -1264,7 +1399,7 @@ with tab_feed:
 
 
 # ==============================================================================
-# ABA 3: ATIVIDADES STRAVA (MESMO LAYOUT PADRÃO DO GARMIN)
+# ABA 3: ATIVIDADES STRAVA (PADRÃO GARMIN)
 # ==============================================================================
 with tab_strava:
     render_activity_detail_view(
@@ -1278,7 +1413,7 @@ with tab_strava:
 
 
 # ==============================================================================
-# ABA 4: ATIVIDADES GARMIN (LAYOUT PADRÃO)
+# ABA 4: ATIVIDADES GARMIN (PADRÃO GARMIN)
 # ==============================================================================
 with tab_garmin_ativ:
     render_activity_detail_view(
@@ -1624,160 +1759,102 @@ with tab_bio:
 
 
 # ==============================================================================
-# ABA 7: COMPARATIVOS (PERÍODOS OU 1 TREINO VS MESMO TRAJETO)
+# ABA 7: TREINADOR IA (CHATBOT CONECTADO AO BANCO NEON)
 # ==============================================================================
-with tab_comp:
-    st.subheader("⚖️ Comparativos — Períodos ou Mesmo Trajeto")
-    df_base_mod = df.copy()
-    if modalidades_sel and not df_base_mod.empty:
-        df_base_mod = df_base_mod[df_base_mod["modalidade"].isin(modalidades_sel)]
+with tab_chat:
+    st.subheader("💬 Treinador Virtual IA — Chat com Contexto em Tempo Real")
+    gemini_key_chat = get_secret_or_env("GEMINI_API_KEY")
 
-    if df_base_mod.empty:
-        st.info("Nenhum treino disponível para comparação.")
-    else:
-        modo_comp = st.radio(
-            "Tipo de comparativo",
-            options=["Comparar dois períodos", "Consultar 1 treino vs. mesmo trajeto"],
-            horizontal=True,
+    if not gemini_key_chat:
+        st.info(
+            "Configure sua `GEMINI_API_KEY` nos Secrets do Streamlit (ou no painel **⚙️ Configuração da IA** no topo) "
+            "para conversar com o Treinador IA usando seus dados do Strava, Garmin e Relaxmedic."
         )
 
-        if modo_comp == "Comparar dois períodos":
-            data_min_db = df_base_mod["data"].min()
-            data_max_db = df_base_mod["data"].max()
+    if "coach_messages" not in st.session_state:
+        st.session_state["coach_messages"] = [
+            {
+                "role": "assistant",
+                "content": "Fala, Eduardo! Já estou conectado aos seus dados mais recentes do Strava, Garmin e Relaxmedic. Quer analisar o último treino, checar sua prontidão de hoje ou montar a sessão de amanhã?",
+            }
+        ]
 
-            p_col1, p_col2, p_col3 = st.columns([2.2, 2.9, 2.9])
-            with p_col1:
-                atalho_comp = st.selectbox(
-                    "Atalho de período",
-                    options=["Últimos 7d vs 7d ant.", "Últimos 14d vs 14d ant.", "Últimos 30d vs 30d ant.", "Datas personalizadas"],
-                    index=0,
-                )
+    # Botões de perguntas rápidas
+    qb1, qb2, qb3, qb4 = st.columns(4)
+    prompt_rapido = None
+    if qb1.button("📋 Avaliar último treino", use_container_width=True):
+        prompt_rapido = "Avalie meu último treino comparado ao anterior da mesma modalidade. Seja direto: foi bom, médio ou merece puxão de orelha?"
+    if qb2.button("🔋 Prontidão de hoje", use_container_width=True):
+        prompt_rapido = "Como está minha prontidão hoje cruzando sono, HRV, Body Battery e carga CTL/ATL/TSB?"
+    if qb3.button("🚴 Sugerir próximo treino", use_container_width=True):
+        prompt_rapido = "Com base na minha carga atual e recuperação, qual treino de ciclismo ou força devo fazer hoje/amanhã?"
+    if qb4.button("⚖️ Evolução peso & gordura", use_container_width=True):
+        prompt_rapido = "Analise minha evolução recente de peso, gordura corporal e massa muscular na balança Relaxmedic."
 
-            if atalho_comp == "Últimos 7d vs 7d ant.":
-                a_ini, a_fim = hoje_sp - pd.Timedelta(days=7), hoje_sp
-                b_ini, b_fim = hoje_sp - pd.Timedelta(days=14), hoje_sp - pd.Timedelta(days=7)
-            elif atalho_comp == "Últimos 14d vs 14d ant.":
-                a_ini, a_fim = hoje_sp - pd.Timedelta(days=14), hoje_sp
-                b_ini, b_fim = hoje_sp - pd.Timedelta(days=28), hoje_sp - pd.Timedelta(days=14)
-            elif atalho_comp == "Últimos 30d vs 30d ant.":
-                a_ini, a_fim = hoje_sp - pd.Timedelta(days=30), hoje_sp
-                b_ini, b_fim = hoje_sp - pd.Timedelta(days=60), hoje_sp - pd.Timedelta(days=30)
-            else:
-                a_ini, a_fim = hoje_sp - pd.Timedelta(days=15), hoje_sp
-                b_ini, b_fim = hoje_sp - pd.Timedelta(days=30), hoje_sp - pd.Timedelta(days=15)
+    for msg in st.session_state["coach_messages"]:
+        with st.chat_message(msg["role"]):
+            st.markdown(msg["content"])
 
-            with p_col2:
-                st.markdown("**Período A (Atual / Referência)**")
-                a_dates = st.date_input(
-                    "Intervalo A",
-                    value=(max(data_min_db, a_ini), min(data_max_db, a_fim)),
-                    min_value=data_min_db,
-                    max_value=data_max_db,
-                    disabled=(atalho_comp != "Datas personalizadas"),
-                    key="comp_a_dates",
-                )
-            with p_col3:
-                st.markdown("**Período B (Base de comparação)**")
-                b_dates = st.date_input(
-                    "Intervalo B",
-                    value=(max(data_min_db, b_ini), min(data_max_db, b_fim)),
-                    min_value=data_min_db,
-                    max_value=data_max_db,
-                    disabled=(atalho_comp != "Datas personalizadas"),
-                    key="comp_b_dates",
-                )
+    user_prompt = st.chat_input("Pergunte ao Treinador Virtual sobre seus treinos, recuperação ou metas...")
+    pergunta_final = prompt_rapido or user_prompt
 
-            d_a_ini, d_a_fim = a_dates if (isinstance(a_dates, tuple) and len(a_dates) == 2) else (a_dates, a_dates)
-            d_b_ini, d_b_fim = b_dates if (isinstance(b_dates, tuple) and len(b_dates) == 2) else (b_dates, b_dates)
+    if pergunta_final:
+        st.session_state["coach_messages"].append({"role": "user", "content": pergunta_final})
+        with st.chat_message("user"):
+            st.markdown(pergunta_final)
 
-            df_a = df_base_mod[(df_base_mod["data"] >= d_a_ini) & (df_base_mod["data"] <= d_a_fim)]
-            df_b = df_base_mod[(df_base_mod["data"] >= d_b_ini) & (df_base_mod["data"] <= d_b_fim)]
-
-            st.caption(
-                f"Período A: {d_a_ini} a {d_a_fim} ({len(df_a)} treinos) · "
-                f"Período B: {d_b_ini} a {d_b_fim} ({len(df_b)} treinos)"
+        # Monta contexto resumido em tempo real do banco Neon
+        load_chat = compute_load_series(df)
+        ctx_linhas = [
+            f"Atleta: Carlos Eduardo, 47 anos, 178 cm, FTP ref: {ftp_ref} W, Peso atual: {peso_atual_wkg:.2f} kg."
+        ]
+        if not load_chat.empty:
+            ul = load_chat.iloc[-1]
+            ctx_linhas.append(f"Carga atual: CTL={ul['ctl']}, ATL={ul['atl']}, TSB={ul['tsb']}.")
+        if not df_garmin_saude.empty:
+            gs = df_garmin_saude.iloc[0]
+            ctx_linhas.append(
+                f"Saúde Garmin ({gs['data']}): Readiness={gs.get('training_readiness_score')} ({gs.get('training_readiness_nivel')}), "
+                f"Sono={gs.get('sono_total_min')}min (Score {gs.get('sono_score')}), HRV={gs.get('hrv_ultima_noite_ms')}ms ({gs.get('hrv_status')}), "
+                f"BodyBattery={gs.get('body_battery_max')}/{gs.get('body_battery_min')}, FC Repouso={gs.get('fc_repouso_bpm')}bpm."
             )
-
-            m1, m2, m3, m4 = st.columns(4)
-            a_km, b_km = float(df_a["distancia_km"].sum()), float(df_b["distancia_km"].sum())
-            a_h, b_h = float(df_a["duracao_h"].sum()), float(df_b["duracao_h"].sum())
-            a_el, b_el = float(df_a["elevacao_m"].sum()), float(df_b["elevacao_m"].sum())
-            a_cg, b_cg = float(df_a["carga_efetiva"].sum()), float(df_b["carga_efetiva"].sum())
-
-            m1.metric("Distância (A vs B)", f"{a_km:,.1f} km", fmt_delta(a_km, b_km, " km", 1))
-            m1.caption(f"Período B: {b_km:,.1f} km")
-            m2.metric("Tempo (A vs B)", f"{a_h:,.1f} h", fmt_delta(a_h, b_h, " h", 1))
-            m2.caption(f"Período B: {b_h:,.1f} h")
-            m3.metric("Altimetria (A vs B)", f"{a_el:,.0f} m", fmt_delta(a_el, b_el, " m", 0))
-            m3.caption(f"Período B: {b_el:,.0f} m")
-            m4.metric("Carga Total (A vs B)", f"{a_cg:,.0f}", fmt_delta(a_cg, b_cg, "", 0))
-            m4.caption(f"Período B: {b_cg:,.0f}")
-
-        else:
-            opcoes_idx = df_base_mod.index.tolist()
-            s_col1, s_col2 = st.columns([3.5, 1.5])
-            with s_col1:
-                idx_sel = st.selectbox(
-                    "Escolha 1 treino para consultar e comparar",
-                    options=opcoes_idx,
-                    format_func=lambda i: f"{df_base_mod.loc[i, 'data_hora_sp'].strftime('%d/%m/%Y %H:%M')} · [{df_base_mod.loc[i, 'modalidade']}] {df_base_mod.loc[i, 'nome_limpo']} ({df_base_mod.loc[i, 'distancia_km']:.1f} km)",
-                    index=0,
-                )
-            with s_col2:
-                criterio_trajeto = st.selectbox(
-                    "Critério de mesmo trajeto",
-                    options=["Mesmo nome exato", "Nome similar ou mesma distância (±15%)"],
-                    index=0,
-                )
-
-            treino = df_base_mod.loc[idx_sel]
-            anteriores = df_base_mod[
-                (df_base_mod["data_hora_sp"] < treino["data_hora_sp"])
-                & (df_base_mod["modalidade"] == treino["modalidade"])
-            ].copy()
-
-            if criterio_trajeto == "Mesmo nome exato":
-                mesmo_trajeto = anteriores[anteriores["trajeto_chave"] == treino["trajeto_chave"]].copy()
-            else:
-                dist_ref = float(treino["distancia_km"])
-                if dist_ref > 0:
-                    mesmo_trajeto = anteriores[
-                        (anteriores["trajeto_chave"] == treino["trajeto_chave"])
-                        | (
-                            (anteriores["distancia_km"] >= dist_ref * 0.85)
-                            & (anteriores["distancia_km"] <= dist_ref * 1.15)
-                        )
-                    ].copy()
-                else:
-                    mesmo_trajeto = anteriores[anteriores["trajeto_chave"] == treino["trajeto_chave"]].copy()
-
-            mesmo_trajeto = mesmo_trajeto.sort_values("data_hora_sp", ascending=False).reset_index(drop=True)
-            veredito, detalhes_evo = avaliar_evolucao_treino(treino, mesmo_trajeto)
-
-            st.markdown(
-                f"""
-                <div class="info-card">
-                    <div class="info-card-title">{veredito}</div>
-                    <div class="info-card-sub">{"<br>".join([f"• {x}" for x in detalhes_evo])}</div>
-                </div>
-                """,
-                unsafe_allow_html=True,
+        if not df_comp.empty:
+            bc = df_comp.iloc[0]
+            ctx_linhas.append(
+                f"Bioimpedância Relaxmedic ({bc['data_hora_sp'].strftime('%d/%m/%Y')}): Peso={bc.get('peso_kg')}kg, "
+                f"Gordura={bc.get('gordura_corporal_pct')}% ({bc.get('gordura_corporal_kg')}kg), "
+                f"Músculo Esquelético={bc.get('musculo_esqueletico_kg')}kg, Visceral={bc.get('grau_gordura_visceral')}, Score={bc.get('pontuacao_corporal')}/100."
             )
-            if not mesmo_trajeto.empty:
-                hist_traj = mesmo_trajeto[
-                    [
-                        "data_hora_sp",
-                        "nome_limpo",
-                        "distancia_km",
-                        "duracao_min",
-                        "vel_media_kmh",
-                        "elevacao_m",
-                        "potencia_media_w",
-                        "fc_media",
-                        "eficiencia_w_bpm",
-                        "cadencia_media_rpm",
-                    ]
-                ].copy()
-                hist_traj["Data"] = hist_traj["data_hora_sp"].dt.strftime("%d/%m/%Y %H:%M")
-                hist_traj = hist_traj.drop(columns=["data_hora_sp"])
-                st.dataframe(hist_traj, use_container_width=True, hide_index=True, height=240)
+        if not df.empty:
+            ctx_linhas.append("Últimos 5 treinos Strava:")
+            for _, tr in df.head(5).iterrows():
+                ctx_linhas.append(
+                    f"- {tr['data_hora_sp'].strftime('%d/%m %H:%M')} | {tr['modalidade']} | {tr['nome_limpo']} | "
+                    f"{tr['distancia_km']}km | {tr['duracao_min']:.0f}min | Pot:{fmt_val(tr['potencia_media_w'], 'W', 0)} | "
+                    f"FC:{fmt_val(tr['fc_media'], 'bpm', 0)} | Ef:{fmt_val(tr['eficiencia_w_bpm'], '', 2)}"
+                )
+        if not df_garmin_ativ.empty:
+            ctx_linhas.append("Últimas 5 atividades Garmin:")
+            for _, ga in df_garmin_ativ.head(5).iterrows():
+                ctx_linhas.append(
+                    f"- {ga['data_hora_sp'].strftime('%d/%m %H:%M')} | {ga['modalidade']} | {ga['nome_limpo']} | "
+                    f"{ga['distancia_km']}km | Pot:{fmt_val(ga['potencia_media_w'], 'W', 0)} | FC:{fmt_val(ga['fc_media'], 'bpm', 0)} | "
+                    f"Load:{fmt_val(ga['training_load_garmin'], '', 0)}"
+                )
+
+        sistema_chat = (
+            "Você é o Treinador Virtual pessoal de Carlos Eduardo. Responda em português, de forma direta, técnica, "
+            "com incentivo genuíno quando houver evolução e puxão de orelha construtivo se o rendimento caiu sem justificativa de fadiga.\n\n"
+            "DADOS ATUAIS DO BANCO DO ATLETA:\n" + "\n".join(ctx_linhas)
+        )
+
+        with st.chat_message("assistant"):
+            if gemini_key_chat:
+                with st.spinner("Analisando seus dados..."):
+                    ok, resposta = call_gemini_text(f"{sistema_chat}\n\nPERGUNTA DO ATLETA: {pergunta_final}", gemini_key_chat)
+                if not ok:
+                    resposta = f"Não consegui consultar a API do Gemini agora ({resposta}). Verifique sua `GEMINI_API_KEY`."
+            else:
+                resposta = "Para responder com IA aqui no chat, cole sua `GEMINI_API_KEY` em **⚙️ Configuração da IA** no topo da página ou nos Secrets do Streamlit."
+            st.markdown(resposta)
+        st.session_state["coach_messages"].append({"role": "assistant", "content": resposta})
