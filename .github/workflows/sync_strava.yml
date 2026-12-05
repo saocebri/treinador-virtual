@@ -1,10 +1,11 @@
-name: Sync Strava and Garmin to Neon
+Name: Sync Strava and Garmin to Neon
 
 on:
   schedule:
-    - cron: "0 9 * * *"   # 06:00 BRT (09:00 UTC)
-    - cron: "0 0 * * *"   # 21:00 BRT (00:00 UTC do dia seguinte)
+    - cron: "30 10 * * *"  # 07:30 BRT (10:30 UTC)
+    - cron: "0 0 * * *"    # 21:00 BRT (00:00 UTC do dia seguinte)
   workflow_dispatch:
+
     inputs:
       garmin_days:
         description: "Quantidade de dias para buscar no Garmin (ex: 7 ou 90)"
