@@ -323,6 +323,86 @@ def load_garmin_activities(database_url: str) -> pd.DataFrame:
     return df_a.sort_values("data_hora_sp", ascending=False).reset_index(drop=True)
 
 
+@st.cache_data(ttl=300)
+def load_body_composition(database_url: str) -> pd.DataFrame:
+    query = """
+    SELECT
+        data_hora_medicao,
+        origem,
+        pontuacao_corporal,
+        peso_kg,
+        peso_alvo_kg,
+        gordura_corporal_kg,
+        gordura_corporal_pct,
+        musculo_esqueletico_kg,
+        musculo_esqueletico_pct,
+        massa_muscular_kg,
+        massa_muscular_pct,
+        agua_corporal_kg,
+        agua_corporal_pct,
+        proteina_kg,
+        proteina_pct,
+        sal_inorganico_kg,
+        sal_inorganico_pct,
+        imc,
+        grau_gordura_visceral,
+        taxa_metabolica_basal_kcal,
+        peso_livre_gordura_kg,
+        gordura_subcutanea_pct,
+        smi,
+        idade_corporal,
+        whr,
+        segmentar_json,
+        impedancia_json
+    FROM composicao_corporal
+    ORDER BY data_hora_medicao DESC;
+    """
+    try:
+        with psycopg.connect(database_url) as conn:
+            df_c = pd.read_sql(query, conn)
+    except Exception:
+        return pd.DataFrame()
+
+    if df_c.empty:
+        return df_c
+
+    df_c["data_hora_medicao"] = pd.to_datetime(df_c["data_hora_medicao"], utc=True, errors="coerce")
+    df_c = df_c.dropna(subset=["data_hora_medicao"]).copy()
+    df_c["data_hora_sp"] = df_c["data_hora_medicao"].dt.tz_convert("America/Sao_Paulo")
+    df_c["data"] = df_c["data_hora_sp"].dt.date
+
+    num_cols = [
+        "pontuacao_corporal",
+        "peso_kg",
+        "peso_alvo_kg",
+        "gordura_corporal_kg",
+        "gordura_corporal_pct",
+        "musculo_esqueletico_kg",
+        "musculo_esqueletico_pct",
+        "massa_muscular_kg",
+        "massa_muscular_pct",
+        "agua_corporal_kg",
+        "agua_corporal_pct",
+        "proteina_kg",
+        "proteina_pct",
+        "sal_inorganico_kg",
+        "sal_inorganico_pct",
+        "imc",
+        "grau_gordura_visceral",
+        "taxa_metabolica_basal_kcal",
+        "peso_livre_gordura_kg",
+        "gordura_subcutanea_pct",
+        "smi",
+        "idade_corporal",
+        "whr",
+    ]
+    for col in num_cols:
+        if col in df_c.columns:
+            df_c[col] = pd.to_numeric(df_c[col], errors="coerce")
+
+    return df_c.sort_values("data_hora_sp", ascending=False).reset_index(drop=True)
+
+
 def compute_load_series(df_all: pd.DataFrame) -> pd.DataFrame:
     if df_all.empty:
         return pd.DataFrame()
@@ -441,7 +521,7 @@ def avaliar_evolucao_treino(treino_row: pd.Series, ref_df: pd.DataFrame) -> tupl
 col_h1, col_h2, col_h3 = st.columns([4.4, 1.4, 1.1])
 with col_h1:
     st.title("🚴 Treinador Virtual")
-    st.caption("Painel em cards · Neon PostgreSQL + Strava + Garmin Forerunner 965")
+    st.caption("Painel em cards · Neon PostgreSQL + Strava + Garmin Forerunner 965 + Relaxmedic")
 with col_h2:
     st.write("")
     if st.button("🔄 Sincronizar Nuvem", use_container_width=True):
@@ -461,9 +541,10 @@ db_url = get_database_url()
 df = load_sessions(db_url)
 df_garmin_saude = load_garmin_health(db_url)
 df_garmin_ativ = load_garmin_activities(db_url)
+df_comp = load_body_composition(db_url)
 
-if df.empty and df_garmin_saude.empty:
-    st.warning("Nenhuma sessão encontrada nas tabelas `treinos_sessoes` ou `garmin_saude_diaria`.")
+if df.empty and df_garmin_saude.empty and df_comp.empty:
+    st.warning("Nenhuma sessão ou medição encontrada no banco.")
     st.stop()
 
 # Barra de filtros compacta no topo
@@ -516,13 +597,14 @@ if busca_nome.strip() and not df_filt.empty:
         df_filt["nome_atividade"].fillna("").str.lower().str.contains(termo, regex=False)
     ]
 
-tab_dash, tab_evol, tab_perf, tab_comp, tab_saude, tab_query = st.tabs(
+tab_dash, tab_evol, tab_perf, tab_comp, tab_saude, tab_bio, tab_query = st.tabs(
     [
         "📊 Dashboard",
         "📈 Evolução & Carga",
         "⚡ Potência, FC & Eficiência",
         "⚖️ Comparativo",
         "💤 Saúde & Recuperação",
+        "🧬 Composição Corporal",
         "🔎 Consulta & Histórico",
     ]
 )
@@ -1212,7 +1294,107 @@ with tab_saude:
 
 
 # ==============================================================================
-# ABA 6: CONSULTA & HISTÓRICO
+# ABA 6: COMPOSIÇÃO CORPORAL (RELAXMEDIC / BIOIMPEDÂNCIA)
+# ==============================================================================
+with tab_bio:
+    if df_comp.empty:
+        st.info("Nenhuma medição encontrada na tabela `composicao_corporal`. Envie um print do Relaxmedic no chat para registrar.")
+    else:
+        ult_c = df_comp.iloc[0]
+        ant_c = df_comp.iloc[1] if len(df_comp) > 1 else pd.Series(dtype=float)
+
+        st.subheader(f"Última medição ({ult_c['data_hora_sp'].strftime('%d/%m/%Y %H:%M')} · {ult_c.get('origem', 'relaxmedic')})")
+
+        b1, b2, b3, b4, b5, b6 = st.columns(6)
+        peso_c = ult_c.get("peso_kg")
+        alvo_c = ult_c.get("peso_alvo_kg")
+        delta_alvo = (
+            f"Alvo: {alvo_c:.1f} kg ({peso_c - alvo_c:+.1f} kg)"
+            if pd.notna(peso_c) and pd.notna(alvo_c)
+            else fmt_delta(peso_c, ant_c.get("peso_kg"), " kg", 2)
+        )
+        b1.metric("Peso", fmt_val(peso_c, " kg", 2), delta_alvo)
+
+        b2.metric(
+            "% Gordura",
+            fmt_val(ult_c.get("gordura_corporal_pct"), "%", 1),
+            f"{fmt_val(ult_c.get('gordura_corporal_kg'), ' kg', 1)} · {fmt_delta(ult_c.get('gordura_corporal_pct'), ant_c.get('gordura_corporal_pct'), '%', 1) or ''}".strip(" ·"),
+        )
+
+        b3.metric(
+            "Músculo Esquelético",
+            fmt_val(ult_c.get("musculo_esqueletico_kg"), " kg", 1),
+            f"Total: {fmt_val(ult_c.get('massa_muscular_kg'), ' kg', 1)}",
+        )
+
+        b4.metric(
+            "Água Corporal",
+            fmt_val(ult_c.get("agua_corporal_pct"), "%", 1),
+            fmt_val(ult_c.get("agua_corporal_kg"), " kg", 1),
+        )
+
+        b5.metric(
+            "Gordura Visceral",
+            fmt_val(ult_c.get("grau_gordura_visceral"), "", 0),
+            f"IMC: {fmt_val(ult_c.get('imc'), '', 1)}",
+        )
+
+        b6.metric(
+            "Score / TMB",
+            f"{fmt_val(ult_c.get('pontuacao_corporal'), '', 0)}/100",
+            f"TMB: {fmt_val(ult_c.get('taxa_metabolica_basal_kcal'), ' kcal', 0)}",
+        )
+
+        st.caption(
+            f"Massa livre de gordura: {fmt_val(ult_c.get('peso_livre_gordura_kg'), ' kg', 1)} · "
+            f"Gordura subcutânea: {fmt_val(ult_c.get('gordura_subcutanea_pct'), '%', 1)} · "
+            f"SMI: {fmt_val(ult_c.get('smi'), ' kg/m²', 1)} · "
+            f"Idade corporal: {fmt_val(ult_c.get('idade_corporal'), ' anos', 0)} · "
+            f"WHR: {fmt_val(ult_c.get('whr'), '', 2)}"
+        )
+
+        st.subheader("Histórico de composição corporal")
+        cols_bio_tab = [
+            "data_hora_sp",
+            "origem",
+            "pontuacao_corporal",
+            "peso_kg",
+            "peso_alvo_kg",
+            "gordura_corporal_kg",
+            "gordura_corporal_pct",
+            "musculo_esqueletico_kg",
+            "massa_muscular_kg",
+            "agua_corporal_pct",
+            "imc",
+            "grau_gordura_visceral",
+            "taxa_metabolica_basal_kcal",
+            "idade_corporal",
+        ]
+        tab_b = df_comp[cols_bio_tab].copy()
+        tab_b["data_hora_sp"] = tab_b["data_hora_sp"].dt.strftime("%d/%m/%Y %H:%M")
+        tab_b = tab_b.rename(
+            columns={
+                "data_hora_sp": "Data/Hora",
+                "origem": "Origem",
+                "pontuacao_corporal": "Score",
+                "peso_kg": "Peso (kg)",
+                "peso_alvo_kg": "Alvo (kg)",
+                "gordura_corporal_kg": "Gord. (kg)",
+                "gordura_corporal_pct": "Gord. (%)",
+                "musculo_esqueletico_kg": "Músc. Esq. (kg)",
+                "massa_muscular_kg": "Músc. Total (kg)",
+                "agua_corporal_pct": "Água (%)",
+                "imc": "IMC",
+                "grau_gordura_visceral": "Visceral",
+                "taxa_metabolica_basal_kcal": "TMB (kcal)",
+                "idade_corporal": "Idade Corp.",
+            }
+        )
+        st.dataframe(tab_b, use_container_width=True, hide_index=True, height=260)
+
+
+# ==============================================================================
+# ABA 7: CONSULTA & HISTÓRICO
 # ==============================================================================
 with tab_query:
     if df_filt.empty:
