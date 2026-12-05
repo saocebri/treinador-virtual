@@ -156,8 +156,49 @@ def load_garmin_activities(conn: psycopg.Connection) -> pd.DataFrame:
     return pd.read_sql_query(query, conn)
 
 
+def load_body_composition(conn: psycopg.Connection) -> pd.DataFrame:
+    query = """
+    SELECT
+        data_hora_medicao AT TIME ZONE 'America/Sao_Paulo' AS data_hora,
+        origem,
+        pontuacao_corporal,
+        peso_kg,
+        peso_alvo_kg,
+        gordura_corporal_kg,
+        gordura_corporal_pct,
+        musculo_esqueletico_kg,
+        musculo_esqueletico_pct,
+        massa_muscular_kg,
+        massa_muscular_pct,
+        agua_corporal_kg,
+        agua_corporal_pct,
+        proteina_kg,
+        proteina_pct,
+        sal_inorganico_kg,
+        sal_inorganico_pct,
+        imc,
+        grau_gordura_visceral,
+        taxa_metabolica_basal_kcal,
+        peso_livre_gordura_kg,
+        gordura_subcutanea_pct,
+        smi,
+        idade_corporal,
+        whr
+    FROM composicao_corporal
+    ORDER BY data_hora_medicao DESC
+    LIMIT 100;
+    """
+    try:
+        return pd.read_sql_query(query, conn)
+    except Exception:
+        return pd.DataFrame()
+
+
 def build_coach_summary(
-    df_treinos: pd.DataFrame, df_saude: pd.DataFrame, df_garmin_ativ: pd.DataFrame
+    df_treinos: pd.DataFrame,
+    df_saude: pd.DataFrame,
+    df_garmin_ativ: pd.DataFrame,
+    df_comp: pd.DataFrame,
 ) -> pd.DataFrame:
     agora_brt = datetime.now(ZoneInfo("America/Sao_Paulo")).strftime("%Y-%m-%d %H:%M:%S")
     rows: list[list[object]] = [
@@ -236,6 +277,15 @@ def build_coach_summary(
             ["Garmin_Training_Load_Ult", ult_g.get("training_load_garmin", ""), f"Aeróbico: {ult_g.get('aerobic_training_effect', '')} | Anaeróbico: {ult_g.get('anaerobic_training_effect', '')}"],
         ])
 
+    if not df_comp.empty:
+        ult_c = df_comp.iloc[0]
+        rows.extend([
+            ["Bio_Ultima_Medicao", str(ult_c.get("data_hora", "")), f"Score: {ult_c.get('pontuacao_corporal', '')}/100 ({ult_c.get('origem', 'relaxmedic')})"],
+            ["Bio_Peso_kg", ult_c.get("peso_kg", ""), f"Alvo: {ult_c.get('peso_alvo_kg', '')} kg | IMC: {ult_c.get('imc', '')}"],
+            ["Bio_Gordura_Pct", ult_c.get("gordura_corporal_pct", ""), f"{ult_c.get('gordura_corporal_kg', '')} kg | Visceral: {ult_c.get('grau_gordura_visceral', '')}"],
+            ["Bio_Musculo_Esqueletico_kg", ult_c.get("musculo_esqueletico_kg", ""), f"Massa muscular total: {ult_c.get('massa_muscular_kg', '')} kg | Água: {ult_c.get('agua_corporal_pct', '')}%"],
+        ])
+
     return pd.DataFrame(rows, columns=["Indicador", "Valor", "Observacao"])
 
 
@@ -248,8 +298,9 @@ def main() -> None:
         df_treinos = load_strava_sessions(conn)
         df_saude = load_garmin_health(conn)
         df_garmin_ativ = load_garmin_activities(conn)
+        df_comp = load_body_composition(conn)
 
-    df_resumo = build_coach_summary(df_treinos, df_saude, df_garmin_ativ)
+    df_resumo = build_coach_summary(df_treinos, df_saude, df_garmin_ativ, df_comp)
 
     gc = get_gspread_client(creds_json)
     sh = gc.open_by_key(sheet_id)
@@ -258,15 +309,18 @@ def main() -> None:
     ws_treinos = get_or_create_worksheet(sh, "Treinos_Strava", rows=500, cols=20)
     ws_saude = get_or_create_worksheet(sh, "Saude_Garmin", rows=200, cols=40)
     ws_garmin_ativ = get_or_create_worksheet(sh, "Atividades_Garmin", rows=300, cols=25)
+    ws_comp = get_or_create_worksheet(sh, "Composicao_Corporal", rows=200, cols=30)
 
     df_to_sheet(ws_resumo, df_resumo)
     df_to_sheet(ws_treinos, df_treinos)
     df_to_sheet(ws_saude, df_saude)
     df_to_sheet(ws_garmin_ativ, df_garmin_ativ)
+    df_to_sheet(ws_comp, df_comp)
 
     print(
         f"Exportação concluída: {len(df_treinos)} treinos Strava, "
-        f"{len(df_saude)} dias saúde Garmin e {len(df_garmin_ativ)} atividades Garmin."
+        f"{len(df_saude)} dias saúde Garmin, {len(df_garmin_ativ)} atividades Garmin "
+        f"e {len(df_comp)} medições de composição corporal."
     )
 
 
