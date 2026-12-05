@@ -1,0 +1,37 @@
+name: Atualizar Painel Treinador Virtual (GitHub Pages)
+
+on:
+  schedule:
+    - cron: '0 13,23 * * *' # 10h e 20h (horário de Brasília)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  export-web:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Instalar dependências
+        run: pip install psycopg2-binary
+
+      - name: Exportar 100% da base Neon para docs/dados.json
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: python exportar_dados_web.py
+
+      - name: Commit e Push de docs/dados.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add docs/dados.json
+          git diff --staged --quiet || git commit -m "chore: atualiza docs/dados.json [skip ci]"
+          git push
