@@ -59,37 +59,29 @@
       display: inline-flex; align-items: center; gap: 5px;
       background: #0284c7; color: #fff; border: 0;
       border-radius: 10px; padding: 6px 10px; font-size: 11.5px; font-weight: 700;
-      cursor: pointer; white-space: nowrap; transition: .15s;
+      cursor: pointer; white-space: nowrap;
     }
     .sync-btn:hover { background: #0369a1; }
     .sync-btn:disabled { opacity: 0.6; cursor: wait; }
-
-    /* Modal de Sincronização Manual */
     .modal-backdrop {
       position: fixed; inset: 0; z-index: 60;
-      background: rgba(15, 23, 42, .65); backdrop-filter: blur(2px);
+      background: rgba(15, 23, 42, .65);
       display: none; align-items: center; justify-content: center; padding: 16px;
     }
     .modal-backdrop.open { display: flex; }
     .modal-card {
       background: #fff; color: var(--ink); border-radius: 16px;
-      max-width: 440px; width: 100%; padding: 18px;
-      box-shadow: 0 20px 40px rgba(15, 23, 42, .25); border: 1px solid var(--line);
+      max-width: 430px; width: 100%; padding: 18px;
+      border: 1px solid var(--line); box-shadow: 0 20px 40px rgba(15, 23, 42, .25);
     }
     .modal-title { font-size: 16px; font-weight: 800; margin: 0 0 6px; }
     .modal-desc { font-size: 12.5px; color: var(--muted); margin: 0 0 12px; }
     .modal-input {
       width: 100%; border: 1px solid var(--line); border-radius: 10px;
-      padding: 9px 10px; font-size: 12.5px; margin-bottom: 10px;
-      font-family: monospace;
+      padding: 9px 10px; font-size: 12.5px; margin-bottom: 10px; font-family: monospace;
     }
-    .modal-actions {
-      display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 8px;
-    }
-    .modal-status {
-      font-size: 12px; margin-top: 10px; padding: 8px 10px; border-radius: 10px;
-      display: none;
-    }
+    .modal-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 8px; }
+    .modal-status { font-size: 12px; margin-top: 10px; padding: 8px 10px; border-radius: 10px; display: none; }
     .modal-status.ok { display: block; background: #dcfce7; color: #166534; }
     .modal-status.err { display: block; background: #fee2e2; color: #991b1b; }
     .modal-status.info { display: block; background: #e0f2fe; color: #0369a1; }
@@ -363,7 +355,7 @@
         <div class="brand-sub" id="syncStatus">Carregando base completa...</div>
       </div>
       <div style="display:flex;align-items:center;gap:6px;">
-        <button class="sync-btn" id="openSyncModalBtn" type="button" title="Acionar workflow manual do GitHub Actions">↻ Sync</button>
+        <button class="sync-btn" id="openSyncModalBtn" type="button">↻ Sync</button>
         <div class="ftp-box">
           <span>FTP</span>
           <select id="ftpSelect">
@@ -1280,78 +1272,6 @@ window.addEventListener("resize", () => {
   if (state.tab === "saude") renderSaudeTab();
 });
 
-
-const GH_OWNER = "saocebri";
-const GH_REPO = "treinador-virtual";
-const GH_WORKFLOW = "sync_strava.yml";
-const GH_TOKEN_KEY = "tv_gh_workflow_token";
-
-function setSyncModalStatus(msg, type = "info") {
-  const el = document.getElementById("syncModalStatus");
-  if (!el) return;
-  el.textContent = msg;
-  el.className = `modal-status ${type}`;
-}
-
-document.getElementById("openSyncModalBtn").onclick = () => {
-  const saved = localStorage.getItem(GH_TOKEN_KEY) || "";
-  document.getElementById("ghTokenInput").value = saved;
-  document.getElementById("syncModalStatus").className = "modal-status";
-  document.getElementById("syncModal").classList.add("open");
-};
-
-document.getElementById("closeSyncModalBtn").onclick = () => {
-  document.getElementById("syncModal").classList.remove("open");
-};
-
-document.getElementById("syncModal").onclick = (e) => {
-  if (e.target.id === "syncModal") {
-    document.getElementById("syncModal").classList.remove("open");
-  }
-};
-
-document.getElementById("triggerWorkflowBtn").onclick = async () => {
-  const tokenInput = document.getElementById("ghTokenInput").value.trim();
-  const days = document.getElementById("garminDaysInput").value || "7";
-  if (!tokenInput) {
-    setSyncModalStatus("Cole um token do GitHub com permissão 'Actions: Write' ou clique em 'Abrir no GitHub ↗' para rodar sem token.", "err");
-    return;
-  }
-  localStorage.setItem(GH_TOKEN_KEY, tokenInput);
-  const btn = document.getElementById("triggerWorkflowBtn");
-  btn.disabled = true;
-  setSyncModalStatus("Enviando comando para o GitHub Actions...", "info");
-
-  try {
-    const resp = await fetch(
-      `https://api.github.com/repos/${GH_OWNER}/${GH_REPO}/actions/workflows/${GH_WORKFLOW}/dispatches`,
-      {
-        method: "POST",
-        headers: {
-          "Accept": "application/vnd.github+json",
-          "Authorization": `Bearer ${tokenInput}`,
-          "X-GitHub-Api-Version": "2022-11-28",
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          ref: "main",
-          inputs: { garmin_days: String(days) }
-        })
-      }
-    );
-    if (resp.status === 204) {
-      setSyncModalStatus("Workflow disparado com sucesso! Aguarde ~45–60s para o Neon e o GitHub Pages atualizarem e recarregue a página.", "ok");
-    } else {
-      const errData = await resp.json().catch(() => ({}));
-      setSyncModalStatus(`Erro (${resp.status}): ${errData.message || "verifique a permissão do token."}`, "err");
-    }
-  } catch (err) {
-    setSyncModalStatus("Falha de rede ao contactar a API do GitHub.", "err");
-  } finally {
-    btn.disabled = false;
-  }
-};
-
 // Boot: busca ./dados.json no GitHub Pages
 fetch("./dados.json?v=" + Date.now())
   .then(r => { if (!r.ok) throw new Error(); return r.json(); })
@@ -1361,9 +1281,9 @@ fetch("./dados.json?v=" + Date.now())
 
 <div class="modal-backdrop" id="syncModal">
   <div class="modal-card">
-    <h3 class="modal-title">Sincronizar Strava & Garmin</h3>
+    <h3 class="modal-title">Sincronizar Strava &amp; Garmin</h3>
     <p class="modal-desc">
-      Acione o workflow <b>Sync Strava and Garmin to Neon</b> manualmente. Para disparar com 1 clique direto daqui, cole um <i>GitHub Personal Access Token</i> (permissão <code>workflow</code>) — ele fica salvo apenas neste navegador.
+      Acione o workflow <b>Sync Strava and Garmin to Neon</b> manualmente. Para disparar direto daqui, cole um GitHub Token com permissão de Actions/Workflow (salvo apenas neste navegador).
     </p>
     <input type="password" id="ghTokenInput" class="modal-input" placeholder="github_pat_... (opcional para disparo direto)" />
     <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
@@ -1375,7 +1295,7 @@ fetch("./dados.json?v=" + Date.now())
       </select>
     </div>
     <div class="modal-actions">
-      <a class="btn-sm" href="https://github.com/saocebri/treinador-virtual/actions/workflows/sync_strava.yml" target="_blank" rel="noopener" style="text-decoration:none;">Abrir no GitHub ↗</a>
+      <a class="btn-sm" href="https://github.com/saocebri/treinador-virtual/actions/workflows/sync_strava.yml" target="_blank" rel="noopener" style="text-decoration:none;">Abrir no GitHub &#8599;</a>
       <button class="btn-sm" id="closeSyncModalBtn" type="button">Fechar</button>
       <button class="btn-sm btn-primary" id="triggerWorkflowBtn" type="button">Disparar agora</button>
     </div>
@@ -1383,5 +1303,81 @@ fetch("./dados.json?v=" + Date.now())
   </div>
 </div>
 
+<script>
+
+(function() {
+  const GH_OWNER = "saocebri";
+  const GH_REPO = "treinador-virtual";
+  const GH_WORKFLOW = "sync_strava.yml";
+  const GH_TOKEN_KEY = "tv_gh_workflow_token";
+
+  function setStatus(msg, type) {
+    const el = document.getElementById("syncModalStatus");
+    if (!el) return;
+    el.textContent = msg;
+    el.className = "modal-status " + (type || "info");
+  }
+
+  const openBtn = document.getElementById("openSyncModalBtn");
+  const closeBtn = document.getElementById("closeSyncModalBtn");
+  const modal = document.getElementById("syncModal");
+  const runBtn = document.getElementById("triggerWorkflowBtn");
+
+  if (openBtn && modal) {
+    openBtn.addEventListener("click", () => {
+      document.getElementById("ghTokenInput").value = localStorage.getItem(GH_TOKEN_KEY) || "";
+      document.getElementById("syncModalStatus").className = "modal-status";
+      modal.classList.add("open");
+    });
+  }
+  if (closeBtn && modal) {
+    closeBtn.addEventListener("click", () => modal.classList.remove("open"));
+  }
+  if (modal) {
+    modal.addEventListener("click", (e) => {
+      if (e.target === modal) modal.classList.remove("open");
+    });
+  }
+  if (runBtn) {
+    runBtn.addEventListener("click", async () => {
+      const token = document.getElementById("ghTokenInput").value.trim();
+      const days = document.getElementById("garminDaysInput").value || "7";
+      if (!token) {
+        setStatus("Cole um token do GitHub com permissão de workflow ou use 'Abrir no GitHub ↗'.", "err");
+        return;
+      }
+      localStorage.setItem(GH_TOKEN_KEY, token);
+      runBtn.disabled = true;
+      setStatus("Disparando workflow no GitHub Actions...", "info");
+      try {
+        const resp = await fetch(
+          `https://api.github.com/repos/${GH_OWNER}/${GH_REPO}/actions/workflows/${GH_WORKFLOW}/dispatches`,
+          {
+            method: "POST",
+            headers: {
+              "Accept": "application/vnd.github+json",
+              "Authorization": `Bearer ${token}`,
+              "X-GitHub-Api-Version": "2022-11-28",
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify({ ref: "main", inputs: { garmin_days: String(days) } })
+          }
+        );
+        if (resp.status === 204) {
+          setStatus("Workflow disparado! Aguarde ~45–60s para o Neon e o GitHub Pages atualizarem e recarregue a página.", "ok");
+        } else {
+          const err = await resp.json().catch(() => ({}));
+          setStatus(`Erro (${resp.status}): ${err.message || "verifique o token."}`, "err");
+        }
+      } catch (_) {
+        setStatus("Falha de rede ao falar com a API do GitHub.", "err");
+      } finally {
+        runBtn.disabled = false;
+      }
+    });
+  }
+})();
+
+</script>
 </body>
 </html>
