@@ -238,13 +238,36 @@ def trigger_github_sync() -> tuple[bool, str]:
         "X-GitHub-Api-Version": "2022-11-28",
     }
     try:
-        resp = requests.post(url, headers=headers, json={"ref": "main"}, timeout=15)
+        resp = requests.post(url, headers=headers, json={"ref": "main"}, timeout=10)
     except requests.RequestException as exc:
         return False, f"Falha de rede ao acionar GitHub Actions: {exc}"
 
     if resp.status_code == 204:
         return True, "Sincronização iniciada na nuvem! Aguarde ~30-45s e toque em Recarregar."
     return False, f"Erro ao acionar GitHub Actions ({resp.status_code}): {resp.text}"
+
+
+@st.cache_data(ttl=3600)
+def discover_gemini_models(api_key: str) -> list[str]:
+    if not api_key:
+        return []
+    try:
+        r_list = requests.get(
+            f"https://generativelanguage.googleapis.com/v1beta/models?key={api_key}",
+            timeout=6,
+        )
+        if r_list.status_code == 200:
+            found: list[str] = []
+            for m in r_list.json().get("models", []):
+                methods = m.get("supportedGenerationMethods", [])
+                if "generateContent" in methods:
+                    raw_name = str(m.get("name", "")).replace("models/", "").strip()
+                    if raw_name and raw_name not in found:
+                        found.append(raw_name)
+            return found
+    except Exception:
+        pass
+    return []
 
 
 def call_gemini_text(prompt: str, api_key: str) -> tuple[bool, str]:
@@ -256,36 +279,20 @@ def call_gemini_text(prompt: str, api_key: str) -> tuple[bool, str]:
         "gemini-2.5-flash-lite",
         "gemini-3.5",
     ]
-    last_err = ""
-
-    discovered: list[str] = []
-    try:
-        r_list = requests.get(
-            f"https://generativelanguage.googleapis.com/v1beta/models?key={api_key}",
-            timeout=12,
-        )
-        if r_list.status_code == 200:
-            for m in r_list.json().get("models", []):
-                methods = m.get("supportedGenerationMethods", [])
-                if "generateContent" in methods:
-                    raw_name = str(m.get("name", "")).replace("models/", "").strip()
-                    if raw_name and raw_name not in discovered:
-                        discovered.append(raw_name)
-    except Exception:
-        pass
-
+    discovered = discover_gemini_models(api_key)
     candidates = [m for m in preferred_models if not discovered or m in discovered] + [
         m for m in discovered if m not in preferred_models
     ]
     if not candidates:
         candidates = preferred_models
 
-    for model_name in candidates:
+    last_err = ""
+    for model_name in candidates[:3]:
         try:
             r = requests.post(
                 f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}",
                 json={"contents": [{"parts": [{"text": prompt}]}]},
-                timeout=20,
+                timeout=12,
             )
             if r.status_code == 200:
                 data = r.json()
@@ -299,7 +306,7 @@ def call_gemini_text(prompt: str, api_key: str) -> tuple[bool, str]:
                 if txt:
                     return True, txt
             else:
-                last_err = f"[{model_name}] HTTP {r.status_code}: {r.text[:180]}"
+                last_err = f"[{model_name}] HTTP {r.status_code}: {r.text[:160]}"
         except Exception as exc:
             last_err = f"[{model_name}] {exc}"
 
@@ -367,7 +374,7 @@ def load_sessions(database_url: str) -> pd.DataFrame:
     FROM treinos_sessoes
     ORDER BY data_hora_inicio DESC;
     """
-    with psycopg.connect(database_url) as conn:
+    with psycopg.connect(database_url, connect_timeout=10) as conn:
         df = pd.read_sql(query, conn)
 
     if df.empty:
@@ -458,7 +465,7 @@ def load_garmin_health(database_url: str) -> pd.DataFrame:
     ORDER BY data DESC;
     """
     try:
-        with psycopg.connect(database_url) as conn:
+        with psycopg.connect(database_url, connect_timeout=10) as conn:
             df_g = pd.read_sql(query, conn)
     except Exception:
         return pd.DataFrame()
@@ -537,7 +544,7 @@ def load_garmin_activities(database_url: str) -> pd.DataFrame:
     ORDER BY data_hora_inicio DESC;
     """
     try:
-        with psycopg.connect(database_url) as conn:
+        with psycopg.connect(database_url, connect_timeout=10) as conn:
             df_a = pd.read_sql(query, conn)
     except Exception:
         return pd.DataFrame()
@@ -624,7 +631,7 @@ def load_body_composition(database_url: str) -> pd.DataFrame:
     ORDER BY data_hora_medicao DESC;
     """
     try:
-        with psycopg.connect(database_url) as conn:
+        with psycopg.connect(database_url, connect_timeout=10) as conn:
             df_c = pd.read_sql(query, conn)
     except Exception:
         return pd.DataFrame()
@@ -1008,38 +1015,7 @@ def comparar_com_ultimo_treino(row: pd.Series, prev_row: pd.Series | None) -> tu
     return selo, resumo_fatos
 
 
-@st.cache_data(ttl=600)
-def gerar_comentario_feed_cached(
-    act_key: str,
-    nome: str,
-    mod: str,
-    km: float,
-    dur_min: float,
-    elev: float,
-    pot_str: str,
-    fc_str: str,
-    ef_str: str,
-    selo_evo: str,
-    resumo_evo: str,
-    contexto_saude: str,
-    use_gemini: bool,
-    api_key: str,
-) -> str:
-    if use_gemini and api_key:
-        prompt = (
-            "Você é o treinador de ciclismo de Carlos Eduardo. Seja DIRETO, sem enrolação, em 2 a 3 frases curtas em português.\n"
-            "Regras obrigatórias:\n"
-            "1. Diga logo na primeira frase se o treino foi BOM (evoluiu), MÉDIO (manteve) ou ABAIXO do último treino.\n"
-            "2. Use tom de incentivo real quando houver evolução, ou dê um puxão de orelha construtivo e direto se caiu o rendimento (a menos que sono/HRV indiquem fadiga).\n"
-            "3. Cite os números reais da comparação com o treino anterior.\n\n"
-            f"Treino atual: {nome} ({mod}) | {km:.1f} km | {dur_min:.0f} min | {elev:.0f} m subida | Potência: {pot_str} | FC: {fc_str} | Eficiência: {ef_str}\n"
-            f"Veredito técnico vs último treino: {selo_evo} — {resumo_evo}\n"
-            f"Recuperação no dia: {contexto_saude or 'Sem dados de sono/HRV vinculados'}"
-        )
-        ok, resp_txt = call_gemini_text(prompt, api_key)
-        if ok:
-            return resp_txt
-
+def comentario_local_direto(selo_evo: str, resumo_evo: str, contexto_saude: str) -> str:
     if "EVOLUIU" in selo_evo:
         abertura = f"**Treino muito bom! Você evoluiu em relação ao último.** {resumo_evo}."
         fechamento = "Excelente resposta fisiológica — continue sustentando essa consistência sem pular a recuperação."
@@ -1053,7 +1029,6 @@ def gerar_comentario_feed_cached(
     else:
         abertura = f"**Treino na média, ritmo estável.** {resumo_evo}."
         fechamento = "Sessão sólida para manter o lastro aeróbico; no próximo treino-chave dá para buscar um degrau acima."
-
     return f"{abertura} {fechamento}"
 
 
@@ -1062,6 +1037,8 @@ def gerar_comentario_feed_cached(
 # ==============================================================================
 if "ui_theme" not in st.session_state:
     st.session_state["ui_theme"] = "Dark (Padrão Pro)"
+if "feed_ai_comments" not in st.session_state:
+    st.session_state["feed_ai_comments"] = {}
 
 col_h1, col_h2, col_h3, col_h4 = st.columns([3.8, 1.5, 1.3, 1.0])
 with col_h1:
@@ -1095,13 +1072,9 @@ apply_theme_css(st.session_state["ui_theme"])
 with st.expander("⚙️ Configuração da IA (Gemini API Key)", expanded=False):
     api_atual = get_secret_or_env("GEMINI_API_KEY")
     if api_atual:
-        st.success("✅ `GEMINI_API_KEY` detectada e ativa para o Feed e o Chatbot.")
+        st.success("✅ `GEMINI_API_KEY` detectada.")
     else:
-        st.warning(
-            "⚠️ `GEMINI_API_KEY` não encontrada nos Secrets do Streamlit. "
-            "Para ativar definitivamente, adicione `GEMINI_API_KEY = \"sua_chave\"` em **Settings → Secrets** no Streamlit Cloud, "
-            "ou cole abaixo para testar agora nesta sessão:"
-        )
+        st.warning("⚠️ `GEMINI_API_KEY` não encontrada nos Secrets. Cole abaixo para testar nesta sessão:")
     key_input = st.text_input(
         "Cole sua Gemini API Key (opcional na sessão)",
         value=st.session_state.get("custom_gemini_key", ""),
@@ -1311,7 +1284,7 @@ with tab_feed:
     st.subheader("Feed de Atividades — Evolução vs. Último Treino")
     gemini_key = get_secret_or_env("GEMINI_API_KEY")
 
-    f_c1, f_c2, f_c3 = st.columns([2.1, 2.5, 3.4])
+    f_c1, f_c2 = st.columns([2.4, 2.6])
     with f_c1:
         fonte_feed = st.selectbox(
             "Fonte no feed",
@@ -1319,18 +1292,7 @@ with tab_feed:
             index=0,
         )
     with f_c2:
-        usar_ia_gemini = st.toggle(
-            "Ativar IA Gemini nos comentários",
-            value=bool(gemini_key),
-        )
-        if usar_ia_gemini and not gemini_key:
-            st.caption("⚠️ Sem GEMINI_API_KEY: usando análise direta local.")
-        elif usar_ia_gemini and gemini_key:
-            st.caption("🤖 IA Gemini ativa.")
-        else:
-            st.caption("⚙️ Modo analítico direto ativo.")
-    with f_c3:
-        qtd_feed = st.slider("Quantidade de treinos no feed", min_value=3, max_value=15, value=5)
+        qtd_feed = st.slider("Quantidade de treinos no feed", min_value=2, max_value=12, value=4)
 
     if fonte_feed == "Apenas Garmin":
         base_feed = df_garmin_ativ.copy()
@@ -1391,22 +1353,10 @@ with tab_feed:
                     f"Readiness {fmt_val(sd.get('training_readiness_score'), '', 0)}"
                 )
 
-            act_uid = f"{r_act.get('fonte_label')}_{r_act.get('id_externo', r_act.get('id_garmin', idx_f))}_{usar_ia_gemini}"
-            comentario = gerar_comentario_feed_cached(
-                act_key=act_uid,
-                nome=str(r_act.get("nome_limpo", "Treino")),
-                mod=str(r_act.get("modalidade", "Ciclismo")),
-                km=float(r_act.get("distancia_km") or 0.0),
-                dur_min=float(r_act.get("duracao_min") or 0.0),
-                elev=float(r_act.get("elevacao_m") or 0.0),
-                pot_str=fmt_val(r_act.get("potencia_media_w"), " W", 0),
-                fc_str=fmt_val(r_act.get("fc_media"), " bpm", 0),
-                ef_str=fmt_val(r_act.get("eficiencia_w_bpm"), " W/bpm", 2),
-                selo_evo=selo_evo,
-                resumo_evo=resumo_evo,
-                contexto_saude=ctx_saude,
-                use_gemini=usar_ia_gemini,
-                api_key=gemini_key,
+            act_uid = f"{r_act.get('fonte_label')}_{r_act.get('id_externo', r_act.get('id_garmin', idx_f))}"
+            comentario = st.session_state["feed_ai_comments"].get(
+                act_uid,
+                comentario_local_direto(selo_evo, resumo_evo, ctx_saude),
             )
 
             st.markdown(
@@ -1434,6 +1384,24 @@ with tab_feed:
                 """,
                 unsafe_allow_html=True,
             )
+            if gemini_key:
+                if st.button("✨ Gerar comentário com Gemini IA", key=f"btn_ai_{act_uid}"):
+                    prompt_f = (
+                        "Você é o treinador de ciclismo de Carlos Eduardo. Seja DIRETO, em 2 a 3 frases curtas em português.\n"
+                        "Diga se o treino foi BOM (evoluiu), MÉDIO ou ABAIXO do último treino, use incentivo ou puxão de orelha direto "
+                        "e cite os números reais da comparação.\n\n"
+                        f"Treino: {r_act.get('nome_limpo')} ({r_act.get('modalidade')}) | {float(r_act.get('distancia_km') or 0):.1f} km | "
+                        f"{float(r_act.get('duracao_min') or 0):.0f} min | Pot: {fmt_val(r_act.get('potencia_media_w'), ' W', 0)} | "
+                        f"FC: {fmt_val(r_act.get('fc_media'), ' bpm', 0)} | Ef: {fmt_val(r_act.get('eficiencia_w_bpm'), ' W/bpm', 2)}\n"
+                        f"Comparação: {selo_evo} — {resumo_evo}\nRecuperação: {ctx_saude or 'Sem dado'}"
+                    )
+                    with st.spinner("Gerando comentário..."):
+                        ok_g, txt_g = call_gemini_text(prompt_f, gemini_key)
+                    if ok_g:
+                        st.session_state["feed_ai_comments"][act_uid] = txt_g
+                        st.rerun()
+                    else:
+                        st.warning(f"Gemini indisponível no momento ({txt_g}). Mantido comentário direto.")
             st.markdown("<br>", unsafe_allow_html=True)
 
 with tab_strava:
