@@ -250,9 +250,37 @@ def trigger_github_sync() -> tuple[bool, str]:
 def call_gemini_text(prompt: str, api_key: str) -> tuple[bool, str]:
     if not api_key:
         return False, "Chave GEMINI_API_KEY ausente."
-    models = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash-lite"]
+
+    preferred_models = [
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemini-3.5",
+    ]
     last_err = ""
-    for model_name in models:
+
+    discovered: list[str] = []
+    try:
+        r_list = requests.get(
+            f"https://generativelanguage.googleapis.com/v1beta/models?key={api_key}",
+            timeout=12,
+        )
+        if r_list.status_code == 200:
+            for m in r_list.json().get("models", []):
+                methods = m.get("supportedGenerationMethods", [])
+                if "generateContent" in methods:
+                    raw_name = str(m.get("name", "")).replace("models/", "").strip()
+                    if raw_name and raw_name not in discovered:
+                        discovered.append(raw_name)
+    except Exception:
+        pass
+
+    candidates = [m for m in preferred_models if not discovered or m in discovered] + [
+        m for m in discovered if m not in preferred_models
+    ]
+    if not candidates:
+        candidates = preferred_models
+
+    for model_name in candidates:
         try:
             r = requests.post(
                 f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}",
@@ -271,10 +299,11 @@ def call_gemini_text(prompt: str, api_key: str) -> tuple[bool, str]:
                 if txt:
                     return True, txt
             else:
-                last_err = f"[{model_name}] HTTP {r.status_code}: {r.text[:160]}"
+                last_err = f"[{model_name}] HTTP {r.status_code}: {r.text[:180]}"
         except Exception as exc:
             last_err = f"[{model_name}] {exc}"
-    return False, last_err or "Falha desconhecida ao consultar Gemini."
+
+    return False, last_err or "Nenhum modelo Gemini respondeu com sucesso."
 
 
 def fmt_val(val: float | None, suffix: str = "", dec: int = 0, fallback: str = "—") -> str:
