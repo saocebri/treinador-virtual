@@ -1,7 +1,9 @@
 import json
 import os
+import time
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
+from zoneinfo import ZoneInfo
 from garminconnect import Garmin
 import psycopg
 
@@ -94,14 +96,12 @@ def collect_day_health(client: Garmin, day_str: str) -> dict[str, Any]:
     sleep_dto = safe_get(sleep, "dailySleepDTO") or {}
     hrv_summary = safe_get(hrv, "hrvSummary") or {}
 
-    # Training readiness pode vir como lista ou dict dependendo da versão da API
     tr_item: dict[str, Any] = {}
     if isinstance(readiness, list) and readiness:
         tr_item = readiness[0] if isinstance(readiness[0], dict) else {}
     elif isinstance(readiness, dict):
         tr_item = readiness
 
-    # VO2 máx ciclismo / corrida em max_metrics
     vo2_bike = None
     vo2_run = None
     if isinstance(max_metrics, list):
@@ -115,7 +115,6 @@ def collect_day_health(client: Garmin, day_str: str) -> dict[str, Any]:
             if vo2_run is None and generic.get("vo2MaxPreciseValue") is not None:
                 vo2_run = to_float(generic.get("vo2MaxPreciseValue"), 2)
 
-    # Composição corporal
     comp_latest = {}
     if isinstance(body_comp, dict):
         metrics_list = safe_get(body_comp, "dateWeightList")
@@ -319,14 +318,20 @@ def main() -> None:
     days = int(get_env("GARMIN_DAYS", required=False, default="7"))
 
     client = init_garmin_client(email, password)
-    hoje = date.today()
+    hoje = datetime.now(ZoneInfo("America/Sao_Paulo")).date()
     data_ini = hoje - timedelta(days=max(1, days) - 1)
+    total_dias = (hoje - data_ini).days + 1
 
     with psycopg.connect(db_url) as conn:
-        for offset in range((hoje - data_ini).days + 1):
+        for offset in range(total_dias):
             d_str = (data_ini + timedelta(days=offset)).isoformat()
             health_row = collect_day_health(client, d_str)
             upsert_health_day(conn, health_row)
+            if total_dias > 10:
+                time.sleep(0.25)
+                if (offset + 1) % 15 == 0:
+                    conn.commit()
+                    print(f"Progresso saúde Garmin: {offset + 1}/{total_dias} dias...")
 
         activities = client.get_activities_by_date(data_ini.isoformat(), hoje.isoformat())
         if isinstance(activities, list):
