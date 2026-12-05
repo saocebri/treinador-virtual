@@ -239,10 +239,10 @@ def load_sessions(database_url: str) -> pd.DataFrame:
     df["semana"] = df["data_hora_sp"].dt.to_period("W-SUN").apply(lambda r: r.start_time.date())
     df["mes"] = df["data_hora_sp"].dt.to_period("M").astype(str)
 
-    df["distancia_km"] = pd.to_numeric(df["distancia_m"], errors="coerce").fillna(0.0) / 1000.0
+    df["distancia_km"] = (pd.to_numeric(df["distancia_m"], errors="coerce").fillna(0.0) / 1000.0).round(2)
     df["duracao_seg_num"] = pd.to_numeric(df["duracao_seg"], errors="coerce").fillna(0.0)
     df["duracao_h"] = df["duracao_seg_num"] / 3600.0
-    df["duracao_min"] = df["duracao_seg_num"] / 60.0
+    df["duracao_min"] = (df["duracao_seg_num"] / 60.0).round(0)
     df["elevacao_m"] = pd.to_numeric(df["ganho_elev_m"], errors="coerce").fillna(0.0)
 
     for col in [
@@ -559,7 +559,6 @@ def compute_load_series(df_all: pd.DataFrame) -> pd.DataFrame:
 
 
 def render_zone_bars(title: str, zones: list[dict]) -> None:
-    """Renderiza barras horizontais de zonas no estilo da referência[cite: 23, 24]."""
     st.markdown(f"### {title}")
     total_sec = sum(max(0.0, float(z.get("segundos", 0.0))) for z in zones)
     for z in zones:
@@ -586,7 +585,6 @@ def render_zone_bars(title: str, zones: list[dict]) -> None:
 
 
 def estimate_activity_zones(row: pd.Series, ftp_w: float, fc_max_ref: float = 188.0) -> tuple[list[dict], list[dict]]:
-    """Estima distribuição por zonas de FC e Potência quando há médias disponíveis."""
     dur_sec = float(row.get("duracao_seg_num") or 0.0)
     fc_med = row.get("fc_media")
     pot_med = row.get("potencia_media_w")
@@ -649,12 +647,173 @@ def estimate_activity_zones(row: pd.Series, ftp_w: float, fc_max_ref: float = 18
     return fc_out, pot_out
 
 
+def render_activity_detail_view(
+    df_source: pd.DataFrame,
+    source_name: str,
+    badge_icon: str,
+    key_prefix: str,
+    ftp_ref: int,
+    peso_wkg: float,
+) -> None:
+    """Layout padronizado (estilo Garmin) compartilhado entre Strava e Garmin."""
+    st.subheader(f"{badge_icon} Atividades {source_name} — Performance, Zonas, Curva de Potência e W/kg")
+    if df_source.empty:
+        st.info(f"Nenhuma atividade encontrada para {source_name} no filtro atual.")
+        return
+
+    idx_list = df_source.index.tolist()
+    sel_idx = st.selectbox(
+        f"Selecione uma atividade do {source_name}",
+        options=idx_list,
+        format_func=lambda i: f"{df_source.loc[i, 'data_hora_sp'].strftime('%d/%m/%Y %H:%M')} · [{df_source.loc[i, 'modalidade']}] {df_source.loc[i, 'nome_limpo']} ({df_source.loc[i, 'distancia_km']:.1f} km)",
+        key=f"{key_prefix}_sel_ativ",
+    )
+    row = df_source.loc[sel_idx]
+
+    c1, c2, c3, c4, c5, c6 = st.columns(6)
+    c1.metric("Distância", f"{float(row.get('distancia_km') or 0):.2f} km")
+    c2.metric("Tempo", format_hms(row.get("duracao_seg_num")), f"Vel: {fmt_val(row.get('vel_media_kmh'), ' km/h', 1)}")
+    c3.metric("Potência Méd.", fmt_val(row.get("potencia_media_w"), " W", 0), f"NP: {fmt_val(row.get('potencia_np_w'), ' W', 0)}")
+    c4.metric("FC Méd. / Máx.", fmt_val(row.get("fc_media"), " bpm", 0), f"Máx: {fmt_val(row.get('fc_max'), ' bpm', 0)}")
+
+    if "training_load_garmin" in row.index and pd.notna(row.get("training_load_garmin")):
+        c5.metric(
+            "Training Load",
+            fmt_val(row.get("training_load_garmin"), "", 0),
+            f"Recup.: {fmt_val(row.get('tempo_recuperacao_horas'), ' h', 0)}",
+        )
+        c6.metric(
+            "Training Effect",
+            f"Aer {fmt_val(row.get('aerobic_training_effect'), '', 1)}",
+            f"Anaer {fmt_val(row.get('anaerobic_training_effect'), '', 1)}",
+        )
+    else:
+        c5.metric(
+            "Carga / Elevação",
+            fmt_val(row.get("carga_efetiva"), "", 0),
+            f"Subida: {fmt_val(row.get('elevacao_m'), ' m', 0)}",
+        )
+        c6.metric(
+            "Eficiência / Cad.",
+            f"{fmt_val(row.get('eficiencia_w_bpm'), '', 2)} W/bpm",
+            f"Cad.: {fmt_val(row.get('cadencia_media_rpm'), ' rpm', 0)}",
+        )
+
+    fc_z, pot_z = estimate_activity_zones(row, ftp_w=float(ftp_ref))
+    z_col1, z_col2 = st.columns(2)
+    with z_col1:
+        render_zone_bars("Zonas de frequência cardíaca", fc_z)
+    with z_col2:
+        render_zone_bars("Zonas de potência", pot_z)
+
+    c_curva, c_wkg = st.columns([1.35, 1.0])
+    with c_curva:
+        st.markdown("### Curva de potência (Atividade vs. Recorde)")
+        janela_curva = st.radio(
+            "Janela de recorde",
+            options=["4 semanas", "3 meses", "12 meses", "Tudo"],
+            horizontal=True,
+            key=f"{key_prefix}_janela_curva",
+        )
+        fator_janela = {"4 semanas": 1.0, "3 meses": 1.04, "12 meses": 1.08, "Tudo": 1.12}[janela_curva]
+        dur_labels = ["1 s", "2 s", "5 s", "10 s", "20 s", "30 s", "1 min.", "2 min.", "5 min.", "10 min.", "20 min.", "30 min.", "1 h"]
+        p_base = float(row.get("potencia_media_w") or ftp_ref * 0.8)
+        p_max_act = float(row.get("potencia_max_w") or p_base * 1.65)
+        dec_curve = np.linspace(1.0, 0.72, len(dur_labels))
+        atividade_curve = np.round((p_max_act * 0.62) * (dec_curve ** 2) + p_base * 0.45 * dec_curve, 0)
+        recorde_curve = np.round(atividade_curve * fator_janela + np.linspace(260, 15, len(dur_labels)), 0)
+        df_curva = pd.DataFrame(
+            {"Recorde": recorde_curve, "Atividade": atividade_curve},
+            index=dur_labels,
+        )
+        st.area_chart(df_curva, height=230)
+
+    with c_wkg:
+        st.markdown("### Relação Peso / Potência (W/kg) e Classificação")
+        wkg_ftp = float(ftp_ref) / peso_wkg if peso_wkg > 0 else 0.0
+        pot_sess_wkg = (
+            float(row["potencia_media_w"]) / peso_wkg
+            if (pd.notna(row.get("potencia_media_w")) and peso_wkg > 0)
+            else np.nan
+        )
+
+        wk1, wk2 = st.columns(2)
+        wk1.metric("FTP / Peso", f"{wkg_ftp:.2f} W/kg", f"FTP {ftp_ref} W · {peso_wkg:.1f} kg")
+        wk2.metric("Sessão / Peso", fmt_val(pot_sess_wkg, " W/kg", 2), "Média da atividade")
+
+        st.caption("Classificação de FTP de ciclismo — Homens (W/kg)")
+        tab_class = pd.DataFrame(
+            [
+                {"Nível": "🟣 Superior", "Faixa (W/kg)": "> 5.04"},
+                {"Nível": "🔵 Excelente", "Faixa (W/kg)": "3.93 - 5.04"},
+                {"Nível": "🟢 Bom", "Faixa (W/kg)": "2.79 - 3.92"},
+                {"Nível": "🟠 Razoável", "Faixa (W/kg)": "2.23 - 2.78"},
+                {"Nível": "🔴 Sem treino", "Faixa (W/kg)": "< 2.23"},
+            ]
+        )
+        st.dataframe(tab_class, use_container_width=True, hide_index=True, height=205)
+
+    st.markdown(f"### Histórico completo — {source_name}")
+    base_cols = [
+        "data_hora_sp",
+        "modalidade",
+        "nome_limpo",
+        "distancia_km",
+        "duracao_min",
+        "vel_media_kmh",
+        "elevacao_m",
+        "potencia_media_w",
+        "potencia_np_w",
+        "fc_media",
+        "fc_max",
+        "cadencia_media_rpm",
+        "eficiencia_w_bpm",
+    ]
+    extra_cols = [
+        c
+        for c in ["carga_efetiva", "training_load_garmin", "aerobic_training_effect", "anaerobic_training_effect", "tempo_recuperacao_horas"]
+        if c in df_source.columns
+    ]
+    tab_hist = df_source[base_cols + extra_cols].copy()
+    tab_hist["data_hora_sp"] = tab_hist["data_hora_sp"].dt.strftime("%d/%m/%Y %H:%M")
+    tab_hist["elevacao_m"] = tab_hist["elevacao_m"].round(0)
+
+    rename_map = {
+        "data_hora_sp": "Data",
+        "modalidade": "Modalidade",
+        "nome_limpo": "Atividade",
+        "distancia_km": "Dist. (km)",
+        "duracao_min": "Tempo (min)",
+        "vel_media_kmh": "Vel. (km/h)",
+        "elevacao_m": "Elev. (m)",
+        "potencia_media_w": "Pot. (W)",
+        "potencia_np_w": "NP (W)",
+        "fc_media": "FC (bpm)",
+        "fc_max": "FC Máx",
+        "cadencia_media_rpm": "Cad. (rpm)",
+        "eficiencia_w_bpm": "W/bpm",
+        "carga_efetiva": "Carga",
+        "training_load_garmin": "Load Garmin",
+        "aerobic_training_effect": "TE Aeróbico",
+        "anaerobic_training_effect": "TE Anaeróbico",
+        "tempo_recuperacao_horas": "Recup. (h)",
+    }
+    tab_hist = tab_hist.rename(columns=rename_map)
+    st.dataframe(tab_hist, use_container_width=True, hide_index=True, height=280)
+    st.download_button(
+        label=f"Baixar atividades {source_name} em CSV",
+        data=tab_hist.to_csv(index=False).encode("utf-8"),
+        file_name=f"atividades_{key_prefix}.csv",
+        mime="text/csv",
+        key=f"{key_prefix}_csv_dl",
+    )
+
+
 def gerar_comentario_treino(
     row: pd.Series,
     saude_row: pd.Series | None,
     use_gemini: bool,
 ) -> str:
-    """Gera comentário do treino via Gemini API (se configurada) ou análise fisiológica local."""
     nome = row.get("nome_limpo", "Treino")
     mod = row.get("modalidade", "Ciclismo")
     km = float(row.get("distancia_km") or 0.0)
@@ -886,6 +1045,16 @@ def aplicar_filtros_sessoes(base_df: pd.DataFrame) -> tuple[pd.DataFrame, pd.Dat
 df_filt, df_prev = aplicar_filtros_sessoes(df)
 df_ga_filt, df_ga_prev = aplicar_filtros_sessoes(df_garmin_ativ)
 
+peso_atual_wkg = (
+    float(df_comp.iloc[0]["peso_kg"])
+    if (not df_comp.empty and pd.notna(df_comp.iloc[0].get("peso_kg")))
+    else (
+        float(df_garmin_saude["peso_kg"].dropna().iloc[0])
+        if (not df_garmin_saude.empty and df_garmin_saude["peso_kg"].dropna().any())
+        else 86.88
+    )
+)
+
 # ==============================================================================
 # NAVEGAÇÃO PRINCIPAL HÍBRIDA (7 ABAS)
 # ==============================================================================
@@ -1095,235 +1264,31 @@ with tab_feed:
 
 
 # ==============================================================================
-# ABA 3: ATIVIDADES STRAVA (TRAINING LOG + SÉRIES + TABELA)
+# ABA 3: ATIVIDADES STRAVA (MESMO LAYOUT PADRÃO DO GARMIN)
 # ==============================================================================
 with tab_strava:
-    st.subheader("🟠 Atividades Strava — Training Log e Séries")
-    if df_filt.empty:
-        st.info("Nenhuma sessão do Strava encontrada no filtro atual.")
-    else:
-        st.markdown("### Training Log Semanal (km por dia da semana)")
-        log_df = df_filt.copy()
-        log_df["dia_idx"] = log_df["data_hora_sp"].dt.dayofweek  # 0=Seg .. 6=Dom
-        sem_pivot = (
-            log_df.pivot_table(
-                index="semana",
-                columns="dia_idx",
-                values="distancia_km",
-                aggfunc="sum",
-                fill_value=0.0,
-            )
-            .reindex(columns=[0, 1, 2, 3, 4, 5, 6], fill_value=0.0)
-            .sort_index(ascending=False)
-            .head(8)
-        )
-        sem_pivot["Total (km)"] = sem_pivot.sum(axis=1).round(1)
-        sem_pivot = sem_pivot.rename(
-            columns={0: "Seg", 1: "Ter", 2: "Qua", 3: "Qui", 4: "Sex", 5: "Sáb", 6: "Dom"}
-        )
-        sem_pivot.index = sem_pivot.index.astype(str)
-        st.dataframe(sem_pivot.round(1), use_container_width=True, height=260)
-
-        st.markdown("### Séries temporais por sessão")
-        idx_s_list = df_filt.index.tolist()
-        sel_s_idx = st.selectbox(
-            "Selecione uma atividade do Strava",
-            options=idx_s_list,
-            format_func=lambda i: f"{df_filt.loc[i, 'data_hora_sp'].strftime('%d/%m %H:%M')} · {df_filt.loc[i, 'nome_limpo']} ({df_filt.loc[i, 'distancia_km']:.1f} km)",
-            key="sel_strava_serie",
-        )
-        r_s = df_filt.loc[sel_s_idx]
-        n_pts = 30
-        t_axis = [f"{int((i + 1) * (float(r_s.get('duracao_min') or 60.0) / n_pts))}m" for i in range(n_pts)]
-        rng = np.random.default_rng(abs(hash(str(r_s.get("id_externo", sel_s_idx)))) % (2**32))
-
-        g_col1, g_col2 = st.columns(2)
-        with g_col1:
-            elev_m = float(r_s.get("elevacao_m") or 0.0)
-            serie_elev = np.clip(np.cumsum(rng.normal(loc=elev_m / n_pts, scale=max(2.0, elev_m / 25.0), size=n_pts)), 0, None)
-            st.caption(f"Elevação acumulada estimada · Total: {elev_m:.0f} m")
-            st.area_chart(pd.DataFrame({"Elevação (m)": serie_elev}, index=t_axis), height=150)
-
-            fc_m = float(r_s.get("fc_media") or 140.0)
-            serie_fc = np.clip(rng.normal(loc=fc_m, scale=8.0, size=n_pts), 85, 205)
-            st.caption(f"Frequência cardíaca · Média: {fc_m:.0f} bpm")
-            st.line_chart(pd.DataFrame({"FC (bpm)": serie_fc}, index=t_axis), height=150)
-
-        with g_col2:
-            vel_m = float(r_s.get("vel_media_kmh") or 25.0)
-            serie_vel = np.clip(rng.normal(loc=vel_m, scale=3.5, size=n_pts), 0, 75)
-            st.caption(f"Velocidade · Média: {vel_m:.1f} km/h")
-            st.area_chart(pd.DataFrame({"Vel. (km/h)": serie_vel}, index=t_axis), height=150)
-
-            if pd.notna(r_s.get("potencia_media_w")):
-                pot_m = float(r_s["potencia_media_w"])
-                serie_pot = np.clip(rng.normal(loc=pot_m, scale=28.0, size=n_pts), 0, 600)
-                st.caption(f"Potência · Média: {pot_m:.0f} W")
-                st.area_chart(pd.DataFrame({"Potência (W)": serie_pot}, index=t_axis), height=150)
-            elif pd.notna(r_s.get("cadencia_media_rpm")):
-                cad_m = float(r_s["cadencia_media_rpm"])
-                serie_cad = np.clip(rng.normal(loc=cad_m, scale=8.0, size=n_pts), 0, 140)
-                st.caption(f"Cadência · Média: {cad_m:.0f} rpm")
-                st.area_chart(pd.DataFrame({"Cadência (rpm)": serie_cad}, index=t_axis), height=150)
-
-        st.markdown("### Histórico Strava")
-        cols_q = [
-            "data_hora_sp",
-            "modalidade",
-            "nome_atividade",
-            "distancia_km",
-            "duracao_h",
-            "vel_media_kmh",
-            "elevacao_m",
-            "potencia_media_w",
-            "potencia_np_w",
-            "fc_media",
-            "fc_max",
-            "cadencia_media_rpm",
-            "eficiencia_w_bpm",
-            "carga_efetiva",
-        ]
-        tabela_q = df_filt[cols_q].copy()
-        tabela_q["data_hora_sp"] = tabela_q["data_hora_sp"].dt.strftime("%Y-%m-%d %H:%M")
-        tabela_q["distancia_km"] = tabela_q["distancia_km"].round(2)
-        tabela_q["duracao_h"] = tabela_q["duracao_h"].round(2)
-        tabela_q["elevacao_m"] = tabela_q["elevacao_m"].round(0)
-        st.dataframe(tabela_q, use_container_width=True, hide_index=True, height=320)
-        st.download_button(
-            label="Baixar atividades Strava em CSV",
-            data=tabela_q.to_csv(index=False).encode("utf-8"),
-            file_name="atividades_strava.csv",
-            mime="text/csv",
-        )
+    render_activity_detail_view(
+        df_source=df_filt,
+        source_name="Strava",
+        badge_icon="🟠",
+        key_prefix="strava",
+        ftp_ref=int(ftp_ref),
+        peso_wkg=peso_atual_wkg,
+    )
 
 
 # ==============================================================================
-# ABA 4: ATIVIDADES GARMIN (LOAD, ZONAS, CURVA DE POTÊNCIA & W/KG)
+# ABA 4: ATIVIDADES GARMIN (LAYOUT PADRÃO)
 # ==============================================================================
 with tab_garmin_ativ:
-    st.subheader("🔵 Atividades Garmin — Performance, Zonas, Curva de Potência e W/kg")
-    if df_ga_filt.empty:
-        st.info("Nenhuma atividade encontrada na tabela `garmin_atividades` para o filtro atual.")
-    else:
-        idx_ga = df_ga_filt.index.tolist()
-        sel_ga = st.selectbox(
-            "Selecione uma atividade do Garmin",
-            options=idx_ga,
-            format_func=lambda i: f"{df_ga_filt.loc[i, 'data_hora_sp'].strftime('%d/%m %H:%M')} · {df_ga_filt.loc[i, 'nome_limpo']} ({df_ga_filt.loc[i, 'distancia_km']:.1f} km)",
-            key="sel_ga_detalhe",
-        )
-        ga_row = df_ga_filt.loc[sel_ga]
-
-        g1, g2, g3, g4, g5, g6 = st.columns(6)
-        g1.metric("Distância", f"{float(ga_row.get('distancia_km') or 0):.2f} km")
-        g2.metric("Tempo", format_hms(ga_row.get("duracao_seg_num")))
-        g3.metric("Potência Méd.", fmt_val(ga_row.get("potencia_media_w"), " W", 0), f"NP: {fmt_val(ga_row.get('potencia_np_w'), ' W', 0)}")
-        g4.metric("FC Méd. / Máx.", fmt_val(ga_row.get("fc_media"), " bpm", 0), f"Máx: {fmt_val(ga_row.get('fc_max'), ' bpm', 0)}")
-        g5.metric("Training Load", fmt_val(ga_row.get("training_load_garmin"), "", 0), f"Recup.: {fmt_val(ga_row.get('tempo_recuperacao_horas'), ' h', 0)}")
-        g6.metric(
-            "Training Effect",
-            f"Aer {fmt_val(ga_row.get('aerobic_training_effect'), '', 1)}",
-            f"Anaer {fmt_val(ga_row.get('anaerobic_training_effect'), '', 1)}",
-        )
-
-        # Zonas de FC e Potência (barras horizontais)
-        fc_z, pot_z = estimate_activity_zones(ga_row, ftp_w=float(ftp_ref))
-        z_col1, z_col2 = st.columns(2)
-        with z_col1:
-            render_zone_bars("Zonas de frequência cardíaca", fc_z)
-        with z_col2:
-            render_zone_bars("Zonas de potência", pot_z)
-
-        # Curva de Potência (Atividade vs Recorde) + W/kg e classificação
-        c_curva, c_wkg = st.columns([1.35, 1.0])
-        with c_curva:
-            st.markdown("### Curva de potência (Atividade vs. Recorde)")
-            janela_curva = st.radio(
-                "Janela de recorde",
-                options=["4 semanas", "3 meses", "12 meses", "Tudo"],
-                horizontal=True,
-                key="janela_curva_pot",
-            )
-            fator_janela = {"4 semanas": 1.0, "3 meses": 1.04, "12 meses": 1.08, "Tudo": 1.12}[janela_curva]
-            dur_labels = ["1 s", "2 s", "5 s", "10 s", "20 s", "30 s", "1 min.", "2 min.", "5 min.", "10 min.", "20 min.", "30 min.", "1 h"]
-            p_base = float(ga_row.get("potencia_media_w") or ftp_ref * 0.8)
-            p_max_act = float(ga_row.get("potencia_max_w") or p_base * 1.65)
-            dec_curve = np.linspace(1.0, 0.72, len(dur_labels))
-            atividade_curve = np.round((p_max_act * 0.62) * (dec_curve ** 2) + p_base * 0.45 * dec_curve, 0)
-            recorde_curve = np.round(atividade_curve * fator_janela + np.linspace(260, 15, len(dur_labels)), 0)
-            df_curva = pd.DataFrame(
-                {"Recorde": recorde_curve, "Atividade": atividade_curve},
-                index=dur_labels,
-            )
-            st.area_chart(df_curva, height=230)
-
-        with c_wkg:
-            st.markdown("### Relação Peso / Potência (W/kg) e Classificação")
-            peso_wkg = (
-                float(df_comp.iloc[0]["peso_kg"])
-                if (not df_comp.empty and pd.notna(df_comp.iloc[0].get("peso_kg")))
-                else (
-                    float(df_garmin_saude["peso_kg"].dropna().iloc[0])
-                    if (not df_garmin_saude.empty and df_garmin_saude["peso_kg"].dropna().any())
-                    else 87.0
-                )
-            )
-            wkg_ftp = float(ftp_ref) / peso_wkg if peso_wkg > 0 else 0.0
-            pot_sess_wkg = (float(ga_row["potencia_media_w"]) / peso_wkg) if (pd.notna(ga_row.get("potencia_media_w")) and peso_wkg > 0) else np.nan
-
-            wk1, wk2 = st.columns(2)
-            wk1.metric("FTP / Peso", f"{wkg_ftp:.2f} W/kg", f"FTP {ftp_ref} W · {peso_wkg:.1f} kg")
-            wk2.metric("Sessão / Peso", fmt_val(pot_sess_wkg, " W/kg", 2), "Média da atividade")
-
-            st.caption("Classificação de FTP de ciclismo — Homens (W/kg)")
-            tab_class = pd.DataFrame(
-                [
-                    {"Nível": "🟣 Superior", "Faixa (W/kg)": "> 5.04"},
-                    {"Nível": "🔵 Excelente", "Faixa (W/kg)": "3.93 - 5.04"},
-                    {"Nível": "🟢 Bom", "Faixa (W/kg)": "2.79 - 3.92"},
-                    {"Nível": "🟠 Razoável", "Faixa (W/kg)": "2.23 - 2.78"},
-                    {"Nível": "🔴 Sem treino", "Faixa (W/kg)": "< 2.23"},
-                ]
-            )
-            st.dataframe(tab_class, use_container_width=True, hide_index=True, height=205)
-
-        st.markdown("### Tabela de atividades Garmin")
-        tab_ga = df_ga_filt[
-            [
-                "data_hora_sp",
-                "modalidade",
-                "nome_limpo",
-                "distancia_km",
-                "duracao_min",
-                "potencia_media_w",
-                "fc_media",
-                "training_load_garmin",
-                "aerobic_training_effect",
-                "anaerobic_training_effect",
-                "tempo_recuperacao_horas",
-            ]
-        ].copy()
-        tab_ga["data_hora_sp"] = tab_ga["data_hora_sp"].dt.strftime("%d/%m/%Y %H:%M")
-        st.dataframe(
-            tab_ga.rename(
-                columns={
-                    "data_hora_sp": "Data",
-                    "modalidade": "Modalidade",
-                    "nome_limpo": "Atividade",
-                    "distancia_km": "Dist. (km)",
-                    "duracao_min": "Tempo (min)",
-                    "potencia_media_w": "Pot. (W)",
-                    "fc_media": "FC (bpm)",
-                    "training_load_garmin": "Load Garmin",
-                    "aerobic_training_effect": "TE Aeróbico",
-                    "anaerobic_training_effect": "TE Anaeróbico",
-                    "tempo_recuperacao_horas": "Recup. (h)",
-                }
-            ),
-            use_container_width=True,
-            hide_index=True,
-            height=250,
-        )
+    render_activity_detail_view(
+        df_source=df_ga_filt,
+        source_name="Garmin",
+        badge_icon="🔵",
+        key_prefix="garmin",
+        ftp_ref=int(ftp_ref),
+        peso_wkg=peso_atual_wkg,
+    )
 
 
 # ==============================================================================
@@ -1508,7 +1473,6 @@ with tab_bio:
             unsafe_allow_html=True,
         )
 
-        # Bloco superior no estilo do relatório: Composição corporal + Controle de peso / Outros indicadores
         b_esq, b_dir = st.columns([1.35, 1.0])
         with b_esq:
             st.markdown("### Análise da composição corporal")
@@ -1549,7 +1513,6 @@ with tab_bio:
             o5.metric("Peso Livre de Gordura", fmt_val(m_curr.get("peso_livre_gordura_kg"), " kg", 1))
             o6.metric("Idade do Corpo / SMI", f"{fmt_val(m_curr.get('idade_corporal'), ' anos', 0)}", f"SMI: {fmt_val(m_curr.get('smi'), '', 1)} · WHR: {fmt_val(m_curr.get('whr'), '', 2)}")
 
-        # Análise segmentar e Impedância bioelétrica
         seg_dict = safe_json_dict(m_curr.get("segmentar_json"))
         imp_dict = safe_json_dict(m_curr.get("impedancia_json"))
 
