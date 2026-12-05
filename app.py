@@ -115,7 +115,7 @@ def trigger_github_sync() -> tuple[bool, str]:
         return False, f"Falha de rede ao acionar GitHub Actions: {exc}"
 
     if resp.status_code == 204:
-        return True, "Sincronização iniciada na nuvem! Aguarde ~30s e toque em Recarregar."
+        return True, "Sincronização iniciada na nuvem! Aguarde ~30-45s e toque em Recarregar."
     return False, f"Erro ao acionar GitHub Actions ({resp.status_code}): {resp.text}"
 
 
@@ -188,6 +188,139 @@ def load_sessions(database_url: str) -> pd.DataFrame:
     df["trajeto_chave"] = df["nome_limpo"].str.lower()
 
     return df.sort_values("data_hora_sp", ascending=False).reset_index(drop=True)
+
+
+@st.cache_data(ttl=300)
+def load_garmin_health(database_url: str) -> pd.DataFrame:
+    query = """
+    SELECT
+        data,
+        sono_total_min,
+        sono_profundo_min,
+        sono_leve_min,
+        sono_rem_min,
+        sono_acordado_min,
+        sono_score,
+        training_readiness_score,
+        training_readiness_nivel,
+        hrv_media_ms,
+        hrv_ultima_noite_ms,
+        hrv_status,
+        body_battery_max,
+        body_battery_min,
+        body_battery_carregado,
+        body_battery_drenado,
+        estresse_medio,
+        estresse_max,
+        fc_repouso_bpm,
+        fc_min_dia_bpm,
+        fc_max_dia_bpm,
+        spo2_medio,
+        respiracao_sono_rpm,
+        passos,
+        distancia_dia_m,
+        calorias_totais_kcal,
+        calorias_ativas_kcal,
+        vo2max_ciclismo,
+        vo2max_corrida,
+        peso_kg,
+        gordura_corporal_pct,
+        massa_muscular_kg
+    FROM garmin_saude_diaria
+    ORDER BY data DESC;
+    """
+    try:
+        with psycopg.connect(database_url) as conn:
+            df_g = pd.read_sql(query, conn)
+    except Exception:
+        return pd.DataFrame()
+
+    if df_g.empty:
+        return df_g
+
+    df_g["data"] = pd.to_datetime(df_g["data"], errors="coerce").dt.date
+    df_g = df_g.dropna(subset=["data"]).copy()
+
+    num_cols = [
+        "sono_total_min",
+        "sono_profundo_min",
+        "sono_leve_min",
+        "sono_rem_min",
+        "sono_acordado_min",
+        "sono_score",
+        "training_readiness_score",
+        "hrv_media_ms",
+        "hrv_ultima_noite_ms",
+        "body_battery_max",
+        "body_battery_min",
+        "body_battery_carregado",
+        "body_battery_drenado",
+        "estresse_medio",
+        "estresse_max",
+        "fc_repouso_bpm",
+        "fc_min_dia_bpm",
+        "fc_max_dia_bpm",
+        "spo2_medio",
+        "respiracao_sono_rpm",
+        "passos",
+        "distancia_dia_m",
+        "calorias_totais_kcal",
+        "calorias_ativas_kcal",
+        "vo2max_ciclismo",
+        "vo2max_corrida",
+        "peso_kg",
+        "gordura_corporal_pct",
+        "massa_muscular_kg",
+    ]
+    for col in num_cols:
+        if col in df_g.columns:
+            df_g[col] = pd.to_numeric(df_g[col], errors="coerce")
+
+    df_g["sono_horas"] = (df_g["sono_total_min"] / 60.0).round(2)
+    df_g["distancia_dia_km"] = (df_g["distancia_dia_m"].fillna(0.0) / 1000.0).round(2)
+    return df_g.sort_values("data", ascending=False).reset_index(drop=True)
+
+
+@st.cache_data(ttl=300)
+def load_garmin_activities(database_url: str) -> pd.DataFrame:
+    query = """
+    SELECT
+        id_garmin,
+        data_hora_inicio,
+        modalidade,
+        nome_atividade,
+        duracao_seg,
+        distancia_m,
+        ganho_elev_m,
+        fc_media,
+        fc_max,
+        potencia_media_w,
+        potencia_np_w,
+        cadencia_media_rpm,
+        calorias_kcal,
+        training_load_garmin,
+        aerobic_training_effect,
+        anaerobic_training_effect,
+        vo2max_estimado,
+        tempo_recuperacao_horas
+    FROM garmin_atividades
+    ORDER BY data_hora_inicio DESC;
+    """
+    try:
+        with psycopg.connect(database_url) as conn:
+            df_a = pd.read_sql(query, conn)
+    except Exception:
+        return pd.DataFrame()
+
+    if df_a.empty:
+        return df_a
+
+    df_a["data_hora_inicio"] = pd.to_datetime(df_a["data_hora_inicio"], utc=True, errors="coerce")
+    df_a = df_a.dropna(subset=["data_hora_inicio"]).copy()
+    df_a["data_hora_sp"] = df_a["data_hora_inicio"].dt.tz_convert("America/Sao_Paulo")
+    df_a["distancia_km"] = (pd.to_numeric(df_a["distancia_m"], errors="coerce").fillna(0.0) / 1000.0).round(2)
+    df_a["duracao_min"] = (pd.to_numeric(df_a["duracao_seg"], errors="coerce").fillna(0.0) / 60.0).round(0)
+    return df_a.sort_values("data_hora_sp", ascending=False).reset_index(drop=True)
 
 
 def compute_load_series(df_all: pd.DataFrame) -> pd.DataFrame:
@@ -308,7 +441,7 @@ def avaliar_evolucao_treino(treino_row: pd.Series, ref_df: pd.DataFrame) -> tupl
 col_h1, col_h2, col_h3 = st.columns([4.4, 1.4, 1.1])
 with col_h1:
     st.title("🚴 Treinador Virtual")
-    st.caption("Painel em cards · Neon PostgreSQL + Strava")
+    st.caption("Painel em cards · Neon PostgreSQL + Strava + Garmin Forerunner 965")
 with col_h2:
     st.write("")
     if st.button("🔄 Sincronizar Nuvem", use_container_width=True):
@@ -326,9 +459,11 @@ with col_h3:
 
 db_url = get_database_url()
 df = load_sessions(db_url)
+df_garmin_saude = load_garmin_health(db_url)
+df_garmin_ativ = load_garmin_activities(db_url)
 
-if df.empty:
-    st.warning("Nenhuma sessão encontrada na tabela `treinos_sessoes`.")
+if df.empty and df_garmin_saude.empty:
+    st.warning("Nenhuma sessão encontrada nas tabelas `treinos_sessoes` ou `garmin_saude_diaria`.")
     st.stop()
 
 # Barra de filtros compacta no topo
@@ -345,7 +480,7 @@ periodo_map = {
 with f1:
     periodo_label = st.selectbox("Período", list(periodo_map.keys()), index=1)
 
-modalidades_all = sorted(df["modalidade"].dropna().unique().tolist())
+modalidades_all = sorted(df["modalidade"].dropna().unique().tolist()) if not df.empty else []
 with f2:
     modalidades_sel = st.multiselect(
         "Modalidades",
@@ -361,10 +496,10 @@ hoje_sp = pd.Timestamp.now(tz="America/Sao_Paulo").date()
 dias = periodo_map[periodo_label]
 
 df_base_mod = df.copy()
-if modalidades_sel:
+if modalidades_sel and not df_base_mod.empty:
     df_base_mod = df_base_mod[df_base_mod["modalidade"].isin(modalidades_sel)]
 
-if dias is not None:
+if dias is not None and not df_base_mod.empty:
     data_ini = hoje_sp - pd.Timedelta(days=dias)
     data_prev_ini = data_ini - pd.Timedelta(days=dias)
     df_filt = df_base_mod[df_base_mod["data"] >= data_ini].copy()
@@ -375,18 +510,19 @@ else:
     df_filt = df_base_mod.copy()
     df_prev = pd.DataFrame(columns=df_base_mod.columns)
 
-if busca_nome.strip():
+if busca_nome.strip() and not df_filt.empty:
     termo = busca_nome.strip().lower()
     df_filt = df_filt[
         df_filt["nome_atividade"].fillna("").str.lower().str.contains(termo, regex=False)
     ]
 
-tab_dash, tab_evol, tab_perf, tab_comp, tab_query = st.tabs(
+tab_dash, tab_evol, tab_perf, tab_comp, tab_saude, tab_query = st.tabs(
     [
         "📊 Dashboard",
         "📈 Evolução & Carga",
         "⚡ Potência, FC & Eficiência",
         "⚖️ Comparativo",
+        "💤 Saúde & Recuperação",
         "🔎 Consulta & Histórico",
     ]
 )
@@ -395,35 +531,37 @@ tab_dash, tab_evol, tab_perf, tab_comp, tab_query = st.tabs(
 # ABA 1: DASHBOARD
 # ==============================================================================
 with tab_dash:
-    k1, k2, k3, k4, k5, k6 = st.columns(6)
+    if df_filt.empty:
+        st.info("Nenhuma sessão encontrada no filtro atual.")
+    else:
+        k1, k2, k3, k4, k5, k6 = st.columns(6)
 
-    dist_atual = float(df_filt["distancia_km"].sum())
-    dist_ant = float(df_prev["distancia_km"].sum()) if not df_prev.empty else np.nan
+        dist_atual = float(df_filt["distancia_km"].sum())
+        dist_ant = float(df_prev["distancia_km"].sum()) if not df_prev.empty else np.nan
 
-    tempo_atual = float(df_filt["duracao_h"].sum())
-    tempo_ant = float(df_prev["duracao_h"].sum()) if not df_prev.empty else np.nan
+        tempo_atual = float(df_filt["duracao_h"].sum())
+        tempo_ant = float(df_prev["duracao_h"].sum()) if not df_prev.empty else np.nan
 
-    elev_atual = float(df_filt["elevacao_m"].sum())
-    elev_ant = float(df_prev["elevacao_m"].sum()) if not df_prev.empty else np.nan
+        elev_atual = float(df_filt["elevacao_m"].sum())
+        elev_ant = float(df_prev["elevacao_m"].sum()) if not df_prev.empty else np.nan
 
-    sess_atual = int(len(df_filt))
-    sess_ant = int(len(df_prev)) if not df_prev.empty else np.nan
+        sess_atual = int(len(df_filt))
+        sess_ant = int(len(df_prev)) if not df_prev.empty else np.nan
 
-    pot_atual = float(df_filt["potencia_media_w"].mean()) if df_filt["potencia_media_w"].notna().any() else np.nan
-    pot_ant = float(df_prev["potencia_media_w"].mean()) if (not df_prev.empty and df_prev["potencia_media_w"].notna().any()) else np.nan
+        pot_atual = float(df_filt["potencia_media_w"].mean()) if df_filt["potencia_media_w"].notna().any() else np.nan
+        pot_ant = float(df_prev["potencia_media_w"].mean()) if (not df_prev.empty and df_prev["potencia_media_w"].notna().any()) else np.nan
 
-    fc_atual = float(df_filt["fc_media"].mean()) if df_filt["fc_media"].notna().any() else np.nan
-    fc_ant = float(df_prev["fc_media"].mean()) if (not df_prev.empty and df_prev["fc_media"].notna().any()) else np.nan
+        fc_atual = float(df_filt["fc_media"].mean()) if df_filt["fc_media"].notna().any() else np.nan
+        fc_ant = float(df_prev["fc_media"].mean()) if (not df_prev.empty and df_prev["fc_media"].notna().any()) else np.nan
 
-    k1.metric("Distância", f"{dist_atual:,.1f} km", fmt_delta(dist_atual, dist_ant, " km", 1))
-    k2.metric("Tempo", f"{tempo_atual:,.1f} h", fmt_delta(tempo_atual, tempo_ant, " h", 1))
-    k3.metric("Altimetria", f"{elev_atual:,.0f} m", fmt_delta(elev_atual, elev_ant, " m", 0))
-    k4.metric("Sessões", f"{sess_atual}", fmt_delta(sess_atual, sess_ant, "", 0))
-    k5.metric("Potência Méd.", fmt_val(pot_atual, " W", 0), fmt_delta(pot_atual, pot_ant, " W", 0))
-    k6.metric("FC Média", fmt_val(fc_atual, " bpm", 0), fmt_delta(fc_atual, fc_ant, " bpm", 0))
+        k1.metric("Distância", f"{dist_atual:,.1f} km", fmt_delta(dist_atual, dist_ant, " km", 1))
+        k2.metric("Tempo", f"{tempo_atual:,.1f} h", fmt_delta(tempo_atual, tempo_ant, " h", 1))
+        k3.metric("Altimetria", f"{elev_atual:,.0f} m", fmt_delta(elev_atual, elev_ant, " m", 0))
+        k4.metric("Sessões", f"{sess_atual}", fmt_delta(sess_atual, sess_ant, "", 0))
+        k5.metric("Potência Méd.", fmt_val(pot_atual, " W", 0), fmt_delta(pot_atual, pot_ant, " W", 0))
+        k6.metric("FC Média", fmt_val(fc_atual, " bpm", 0), fmt_delta(fc_atual, fc_ant, " bpm", 0))
 
-    st.subheader("Resumo por modalidade")
-    if not df_filt.empty:
+        st.subheader("Resumo por modalidade")
         mod_res = (
             df_filt.groupby("modalidade", as_index=False)
             .agg(
@@ -447,11 +585,8 @@ with tab_dash:
                     """,
                     unsafe_allow_html=True,
                 )
-    else:
-        st.info("Nenhuma sessão encontrada no filtro atual.")
 
-    st.subheader("Últimas sessões")
-    if not df_filt.empty:
+        st.subheader("Últimas sessões")
         ultimas = df_filt[
             [
                 "data_hora_sp",
@@ -487,40 +622,48 @@ with tab_dash:
 # ABA 2: EVOLUÇÃO & CARGA
 # ==============================================================================
 with tab_evol:
-    st.subheader("Evolução vs. período anterior")
-    ev1, ev2, ev3, ev4 = st.columns(4)
+    if df_filt.empty:
+        st.info("Nenhuma sessão encontrada no filtro atual.")
+    else:
+        st.subheader("Evolução vs. período anterior")
+        ev1, ev2, ev3, ev4 = st.columns(4)
 
-    carga_atual = float(df_filt["carga_efetiva"].sum())
-    carga_ant = float(df_prev["carga_efetiva"].sum()) if not df_prev.empty else np.nan
+        dist_atual = float(df_filt["distancia_km"].sum())
+        dist_ant = float(df_prev["distancia_km"].sum()) if not df_prev.empty else np.nan
+        tempo_atual = float(df_filt["duracao_h"].sum())
+        tempo_ant = float(df_prev["duracao_h"].sum()) if not df_prev.empty else np.nan
+        elev_atual = float(df_filt["elevacao_m"].sum())
+        elev_ant = float(df_prev["elevacao_m"].sum()) if not df_prev.empty else np.nan
+        carga_atual = float(df_filt["carga_efetiva"].sum())
+        carga_ant = float(df_prev["carga_efetiva"].sum()) if not df_prev.empty else np.nan
 
-    ev1.metric("Distância (km)", f"{dist_atual:,.1f} km", fmt_delta(dist_atual, dist_ant, " km", 1))
-    ev2.metric("Tempo (h)", f"{tempo_atual:,.1f} h", fmt_delta(tempo_atual, tempo_ant, " h", 1))
-    ev3.metric("Elevação (m)", f"{elev_atual:,.0f} m", fmt_delta(elev_atual, elev_ant, " m", 0))
-    ev4.metric("Carga Acumulada", f"{carga_atual:,.0f}", fmt_delta(carga_atual, carga_ant, "", 0))
+        ev1.metric("Distância (km)", f"{dist_atual:,.1f} km", fmt_delta(dist_atual, dist_ant, " km", 1))
+        ev2.metric("Tempo (h)", f"{tempo_atual:,.1f} h", fmt_delta(tempo_atual, tempo_ant, " h", 1))
+        ev3.metric("Elevação (m)", f"{elev_atual:,.0f} m", fmt_delta(elev_atual, elev_ant, " m", 0))
+        ev4.metric("Carga Acumulada", f"{carga_atual:,.0f}", fmt_delta(carga_atual, carga_ant, "", 0))
 
-    st.subheader("Estado de carga e recuperação")
-    load_df = compute_load_series(df_base_mod)
-    if not load_df.empty:
-        ult_carga = load_df.iloc[-1]
-        ctl_val = float(ult_carga["ctl"])
-        atl_val = float(ult_carga["atl"])
-        tsb_val = float(ult_carga["tsb"])
+        st.subheader("Estado de carga e recuperação")
+        load_df = compute_load_series(df_base_mod)
+        if not load_df.empty:
+            ult_carga = load_df.iloc[-1]
+            ctl_val = float(ult_carga["ctl"])
+            atl_val = float(ult_carga["atl"])
+            tsb_val = float(ult_carga["tsb"])
 
-        if tsb_val > 5:
-            status_tsb = "Prontidão / Frescor"
-        elif tsb_val >= -15:
-            status_tsb = "Carga produtiva"
-        else:
-            status_tsb = "Fadiga elevada"
+            if tsb_val > 5:
+                status_tsb = "Prontidão / Frescor"
+            elif tsb_val >= -15:
+                status_tsb = "Carga produtiva"
+            else:
+                status_tsb = "Fadiga elevada"
 
-        c_l1, c_l2, c_l3, c_l4 = st.columns(4)
-        c_l1.metric("CTL (Base ~42d)", f"{ctl_val:.1f}", "Tendência de longo prazo")
-        c_l2.metric("ATL (Aguda ~7d)", f"{atl_val:.1f}", "Fadiga dos últimos dias")
-        c_l3.metric("TSB (Equilíbrio)", f"{tsb_val:+.1f}", status_tsb)
-        c_l4.metric("Carga do último dia", f"{float(ult_carga['carga_dia']):.0f}", f"Data: {ult_carga['data']}")
+            c_l1, c_l2, c_l3, c_l4 = st.columns(4)
+            c_l1.metric("CTL (Base ~42d)", f"{ctl_val:.1f}", "Tendência de longo prazo")
+            c_l2.metric("ATL (Aguda ~7d)", f"{atl_val:.1f}", "Fadiga dos últimos dias")
+            c_l3.metric("TSB (Equilíbrio)", f"{tsb_val:+.1f}", status_tsb)
+            c_l4.metric("Carga do último dia", f"{float(ult_carga['carga_dia']):.0f}", f"Data: {ult_carga['data']}")
 
-    st.subheader("Últimas semanas (cards)")
-    if not df_filt.empty:
+        st.subheader("Últimas semanas (cards)")
         sem_res = (
             df_filt.groupby("semana", as_index=False)
             .agg(
@@ -552,196 +695,197 @@ with tab_evol:
 # ABA 3: POTÊNCIA, FC & EFICIÊNCIA
 # ==============================================================================
 with tab_perf:
-    st.subheader("Indicadores gerais e evolução")
-    p1, p2, p3, p4, p5 = st.columns(5)
-
-    pot_med_curr = df_filt["potencia_media_w"].mean()
-    pot_med_prev = df_prev["potencia_media_w"].mean() if not df_prev.empty else np.nan
-
-    pot_np_curr = df_filt["potencia_np_w"].mean()
-    pot_np_prev = df_prev["potencia_np_w"].mean() if not df_prev.empty else np.nan
-
-    ef_curr = df_filt["eficiencia_w_bpm"].mean()
-    ef_prev = df_prev["eficiencia_w_bpm"].mean() if not df_prev.empty else np.nan
-
-    fc_med_curr = df_filt["fc_media"].mean()
-    fc_med_prev = df_prev["fc_media"].mean() if not df_prev.empty else np.nan
-
-    cad_valid = df_filt["cadencia_media_rpm"].dropna()
-    cad_prev_valid = df_prev["cadencia_media_rpm"].dropna() if not df_prev.empty else pd.Series(dtype=float)
-
-    p1.metric("Potência Média", fmt_val(pot_med_curr, " W", 0), fmt_delta(pot_med_curr, pot_med_prev, " W", 0))
-    p2.metric("Potência NP Média", fmt_val(pot_np_curr, " W", 0), fmt_delta(pot_np_curr, pot_np_prev, " W", 0))
-    p3.metric("Eficiência (W/bpm)", fmt_val(ef_curr, "", 2), fmt_delta(ef_curr, ef_prev, "", 2))
-    p4.metric("FC Média", fmt_val(fc_med_curr, " bpm", 0), fmt_delta(fc_med_curr, fc_med_prev, " bpm", 0))
-
-    if not cad_valid.empty:
-        cad_avg = float(cad_valid.mean())
-        cad_min = float(cad_valid.min())
-        cad_max = float(cad_valid.max())
-        cad_prev_avg = float(cad_prev_valid.mean()) if not cad_prev_valid.empty else np.nan
-        p5.metric(
-            "Cadência Média",
-            f"{cad_avg:.0f} rpm",
-            fmt_delta(cad_avg, cad_prev_avg, " rpm", 0) or f"Mín {cad_min:.0f} · Máx {cad_max:.0f} rpm",
-        )
-        p5.caption(f"Mín: {cad_min:.0f} rpm | Méd: {cad_avg:.0f} rpm | Máx: {cad_max:.0f} rpm")
-    else:
-        p5.metric("Cadência Média", "—")
-
-    st.subheader("Performance e cadência por modalidade (cards)")
-    resumo_mod = (
-        df_filt.groupby("modalidade", as_index=False)
-        .agg(
-            sessoes=("id_externo", "count"),
-            pot_media=("potencia_media_w", "mean"),
-            pot_max=("potencia_media_w", "max"),
-            fc_media=("fc_media", "mean"),
-            ef_media=("eficiencia_w_bpm", "mean"),
-            cad_min=("cadencia_media_rpm", "min"),
-            cad_media=("cadencia_media_rpm", "mean"),
-            cad_max=("cadencia_media_rpm", "max"),
-        )
-        .sort_values("sessoes", ascending=False)
-    )
-
-    if not resumo_mod.empty:
-        cols_pm = st.columns(min(3, max(1, len(resumo_mod))))
-        for idx, (_, r) in enumerate(resumo_mod.iterrows()):
-            with cols_pm[idx % len(cols_pm)]:
-                cad_txt = (
-                    f"Mín {r['cad_min']:.0f} · Méd {r['cad_media']:.0f} · Máx {r['cad_max']:.0f} rpm"
-                    if pd.notna(r["cad_media"])
-                    else "Sem cadência"
-                )
-                st.markdown(
-                    f"""
-                    <div class="info-card">
-                        <div class="info-card-title">{r['modalidade']} ({int(r['sessoes'])} sessões)</div>
-                        <div>Pot. Méd: <strong>{fmt_val(r['pot_media'], ' W', 0)}</strong> · Máx: <strong>{fmt_val(r['pot_max'], ' W', 0)}</strong></div>
-                        <div>FC Méd: <strong>{fmt_val(r['fc_media'], ' bpm', 0)}</strong> · Eficiência: <strong>{fmt_val(r['ef_media'], '', 2)}</strong> W/bpm</div>
-                        <div class="info-card-sub">Cadência: {cad_txt}</div>
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
-    else:
+    if df_filt.empty:
         st.info("Sem dados de performance no filtro atual.")
+    else:
+        st.subheader("Indicadores gerais e evolução")
+        p1, p2, p3, p4, p5 = st.columns(5)
+
+        pot_med_curr = df_filt["potencia_media_w"].mean()
+        pot_med_prev = df_prev["potencia_media_w"].mean() if not df_prev.empty else np.nan
+
+        pot_np_curr = df_filt["potencia_np_w"].mean()
+        pot_np_prev = df_prev["potencia_np_w"].mean() if not df_prev.empty else np.nan
+
+        ef_curr = df_filt["eficiencia_w_bpm"].mean()
+        ef_prev = df_prev["eficiencia_w_bpm"].mean() if not df_prev.empty else np.nan
+
+        fc_med_curr = df_filt["fc_media"].mean()
+        fc_med_prev = df_prev["fc_media"].mean() if not df_prev.empty else np.nan
+
+        cad_valid = df_filt["cadencia_media_rpm"].dropna()
+        cad_prev_valid = df_prev["cadencia_media_rpm"].dropna() if not df_prev.empty else pd.Series(dtype=float)
+
+        p1.metric("Potência Média", fmt_val(pot_med_curr, " W", 0), fmt_delta(pot_med_curr, pot_med_prev, " W", 0))
+        p2.metric("Potência NP Média", fmt_val(pot_np_curr, " W", 0), fmt_delta(pot_np_curr, pot_np_prev, " W", 0))
+        p3.metric("Eficiência (W/bpm)", fmt_val(ef_curr, "", 2), fmt_delta(ef_curr, ef_prev, "", 2))
+        p4.metric("FC Média", fmt_val(fc_med_curr, " bpm", 0), fmt_delta(fc_med_curr, fc_med_prev, " bpm", 0))
+
+        if not cad_valid.empty:
+            cad_avg = float(cad_valid.mean())
+            cad_min = float(cad_valid.min())
+            cad_max = float(cad_valid.max())
+            cad_prev_avg = float(cad_prev_valid.mean()) if not cad_prev_valid.empty else np.nan
+            p5.metric(
+                "Cadência Média",
+                f"{cad_avg:.0f} rpm",
+                fmt_delta(cad_avg, cad_prev_avg, " rpm", 0) or f"Mín {cad_min:.0f} · Máx {cad_max:.0f} rpm",
+            )
+            p5.caption(f"Mín: {cad_min:.0f} rpm | Méd: {cad_avg:.0f} rpm | Máx: {cad_max:.0f} rpm")
+        else:
+            p5.metric("Cadência Média", "—")
+
+        st.subheader("Performance e cadência por modalidade (cards)")
+        resumo_mod = (
+            df_filt.groupby("modalidade", as_index=False)
+            .agg(
+                sessoes=("id_externo", "count"),
+                pot_media=("potencia_media_w", "mean"),
+                pot_max=("potencia_media_w", "max"),
+                fc_media=("fc_media", "mean"),
+                ef_media=("eficiencia_w_bpm", "mean"),
+                cad_min=("cadencia_media_rpm", "min"),
+                cad_media=("cadencia_media_rpm", "mean"),
+                cad_max=("cadencia_media_rpm", "max"),
+            )
+            .sort_values("sessoes", ascending=False)
+        )
+
+        if not resumo_mod.empty:
+            cols_pm = st.columns(min(3, max(1, len(resumo_mod))))
+            for idx, (_, r) in enumerate(resumo_mod.iterrows()):
+                with cols_pm[idx % len(cols_pm)]:
+                    cad_txt = (
+                        f"Mín {r['cad_min']:.0f} · Méd {r['cad_media']:.0f} · Máx {r['cad_max']:.0f} rpm"
+                        if pd.notna(r["cad_media"])
+                        else "Sem cadência"
+                    )
+                    st.markdown(
+                        f"""
+                        <div class="info-card">
+                            <div class="info-card-title">{r['modalidade']} ({int(r['sessoes'])} sessões)</div>
+                            <div>Pot. Méd: <strong>{fmt_val(r['pot_media'], ' W', 0)}</strong> · Máx: <strong>{fmt_val(r['pot_max'], ' W', 0)}</strong></div>
+                            <div>FC Méd: <strong>{fmt_val(r['fc_media'], ' bpm', 0)}</strong> · Eficiência: <strong>{fmt_val(r['ef_media'], '', 2)}</strong> W/bpm</div>
+                            <div class="info-card-sub">Cadência: {cad_txt}</div>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
 
 
 # ==============================================================================
 # ABA 4: COMPARATIVO (Períodos customizados OU 1 treino vs mesmo trajeto)
 # ==============================================================================
 with tab_comp:
-    modo_comp = st.radio(
-        "Tipo de comparativo",
-        options=["Comparar dois períodos", "Consultar 1 treino vs. mesmo trajeto"],
-        horizontal=True,
-    )
-
-    if modo_comp == "Comparar dois períodos":
-        data_min_db = df_base_mod["data"].min()
-        data_max_db = df_base_mod["data"].max()
-
-        p_col1, p_col2, p_col3 = st.columns([2.2, 2.9, 2.9])
-        with p_col1:
-            atalho_comp = st.selectbox(
-                "Atalho de período",
-                options=["Últimos 7d vs 7d ant.", "Últimos 14d vs 14d ant.", "Últimos 30d vs 30d ant.", "Datas personalizadas"],
-                index=0,
-            )
-
-        if atalho_comp == "Últimos 7d vs 7d ant.":
-            a_ini, a_fim = hoje_sp - pd.Timedelta(days=7), hoje_sp
-            b_ini, b_fim = hoje_sp - pd.Timedelta(days=14), hoje_sp - pd.Timedelta(days=7)
-        elif atalho_comp == "Últimos 14d vs 14d ant.":
-            a_ini, a_fim = hoje_sp - pd.Timedelta(days=14), hoje_sp
-            b_ini, b_fim = hoje_sp - pd.Timedelta(days=28), hoje_sp - pd.Timedelta(days=14)
-        elif atalho_comp == "Últimos 30d vs 30d ant.":
-            a_ini, a_fim = hoje_sp - pd.Timedelta(days=30), hoje_sp
-            b_ini, b_fim = hoje_sp - pd.Timedelta(days=60), hoje_sp - pd.Timedelta(days=30)
-        else:
-            a_ini, a_fim = hoje_sp - pd.Timedelta(days=15), hoje_sp
-            b_ini, b_fim = hoje_sp - pd.Timedelta(days=30), hoje_sp - pd.Timedelta(days=15)
-
-        with p_col2:
-            st.markdown("**Período A (Atual / Referência)**")
-            a_dates = st.date_input(
-                "Intervalo A",
-                value=(max(data_min_db, a_ini), min(data_max_db, a_fim)),
-                min_value=data_min_db,
-                max_value=data_max_db,
-                disabled=(atalho_comp != "Datas personalizadas"),
-                key="comp_a_dates",
-            )
-        with p_col3:
-            st.markdown("**Período B (Base de comparação)**")
-            b_dates = st.date_input(
-                "Intervalo B",
-                value=(max(data_min_db, b_ini), min(data_max_db, b_fim)),
-                min_value=data_min_db,
-                max_value=data_max_db,
-                disabled=(atalho_comp != "Datas personalizadas"),
-                key="comp_b_dates",
-            )
-
-        if isinstance(a_dates, tuple) and len(a_dates) == 2:
-            d_a_ini, d_a_fim = a_dates
-        else:
-            d_a_ini = d_a_fim = a_dates if not isinstance(a_dates, tuple) else a_dates[0]
-
-        if isinstance(b_dates, tuple) and len(b_dates) == 2:
-            d_b_ini, d_b_fim = b_dates
-        else:
-            d_b_ini = d_b_fim = b_dates if not isinstance(b_dates, tuple) else b_dates[0]
-
-        df_a = df_base_mod[(df_base_mod["data"] >= d_a_ini) & (df_base_mod["data"] <= d_a_fim)]
-        df_b = df_base_mod[(df_base_mod["data"] >= d_b_ini) & (df_base_mod["data"] <= d_b_fim)]
-
-        st.caption(
-            f"Período A: {d_a_ini} a {d_a_fim} ({len(df_a)} treinos) · "
-            f"Período B: {d_b_ini} a {d_b_fim} ({len(df_b)} treinos)"
+    if df_base_mod.empty:
+        st.info("Nenhum treino disponível para comparação.")
+    else:
+        modo_comp = st.radio(
+            "Tipo de comparativo",
+            options=["Comparar dois períodos", "Consultar 1 treino vs. mesmo trajeto"],
+            horizontal=True,
         )
 
-        m1, m2, m3, m4 = st.columns(4)
-        a_km, b_km = float(df_a["distancia_km"].sum()), float(df_b["distancia_km"].sum())
-        a_h, b_h = float(df_a["duracao_h"].sum()), float(df_b["duracao_h"].sum())
-        a_el, b_el = float(df_a["elevacao_m"].sum()), float(df_b["elevacao_m"].sum())
-        a_cg, b_cg = float(df_a["carga_efetiva"].sum()), float(df_b["carga_efetiva"].sum())
+        if modo_comp == "Comparar dois períodos":
+            data_min_db = df_base_mod["data"].min()
+            data_max_db = df_base_mod["data"].max()
 
-        m1.metric("Distância (A vs B)", f"{a_km:,.1f} km", fmt_delta(a_km, b_km, " km", 1))
-        m1.caption(f"Período B: {b_km:,.1f} km")
+            p_col1, p_col2, p_col3 = st.columns([2.2, 2.9, 2.9])
+            with p_col1:
+                atalho_comp = st.selectbox(
+                    "Atalho de período",
+                    options=["Últimos 7d vs 7d ant.", "Últimos 14d vs 14d ant.", "Últimos 30d vs 30d ant.", "Datas personalizadas"],
+                    index=0,
+                )
 
-        m2.metric("Tempo (A vs B)", f"{a_h:,.1f} h", fmt_delta(a_h, b_h, " h", 1))
-        m2.caption(f"Período B: {b_h:,.1f} h")
+            if atalho_comp == "Últimos 7d vs 7d ant.":
+                a_ini, a_fim = hoje_sp - pd.Timedelta(days=7), hoje_sp
+                b_ini, b_fim = hoje_sp - pd.Timedelta(days=14), hoje_sp - pd.Timedelta(days=7)
+            elif atalho_comp == "Últimos 14d vs 14d ant.":
+                a_ini, a_fim = hoje_sp - pd.Timedelta(days=14), hoje_sp
+                b_ini, b_fim = hoje_sp - pd.Timedelta(days=28), hoje_sp - pd.Timedelta(days=14)
+            elif atalho_comp == "Últimos 30d vs 30d ant.":
+                a_ini, a_fim = hoje_sp - pd.Timedelta(days=30), hoje_sp
+                b_ini, b_fim = hoje_sp - pd.Timedelta(days=60), hoje_sp - pd.Timedelta(days=30)
+            else:
+                a_ini, a_fim = hoje_sp - pd.Timedelta(days=15), hoje_sp
+                b_ini, b_fim = hoje_sp - pd.Timedelta(days=30), hoje_sp - pd.Timedelta(days=15)
 
-        m3.metric("Altimetria (A vs B)", f"{a_el:,.0f} m", fmt_delta(a_el, b_el, " m", 0))
-        m3.caption(f"Período B: {b_el:,.0f} m")
+            with p_col2:
+                st.markdown("**Período A (Atual / Referência)**")
+                a_dates = st.date_input(
+                    "Intervalo A",
+                    value=(max(data_min_db, a_ini), min(data_max_db, a_fim)),
+                    min_value=data_min_db,
+                    max_value=data_max_db,
+                    disabled=(atalho_comp != "Datas personalizadas"),
+                    key="comp_a_dates",
+                )
+            with p_col3:
+                st.markdown("**Período B (Base de comparação)**")
+                b_dates = st.date_input(
+                    "Intervalo B",
+                    value=(max(data_min_db, b_ini), min(data_max_db, b_fim)),
+                    min_value=data_min_db,
+                    max_value=data_max_db,
+                    disabled=(atalho_comp != "Datas personalizadas"),
+                    key="comp_b_dates",
+                )
 
-        m4.metric("Carga Total (A vs B)", f"{a_cg:,.0f}", fmt_delta(a_cg, b_cg, "", 0))
-        m4.caption(f"Período B: {b_cg:,.0f}")
+            if isinstance(a_dates, tuple) and len(a_dates) == 2:
+                d_a_ini, d_a_fim = a_dates
+            else:
+                d_a_ini = d_a_fim = a_dates if not isinstance(a_dates, tuple) else a_dates[0]
 
-        n1, n2, n3, n4 = st.columns(4)
-        a_pot, b_pot = float(df_a["potencia_media_w"].mean()), float(df_b["potencia_media_w"].mean())
-        a_fc, b_fc = float(df_a["fc_media"].mean()), float(df_b["fc_media"].mean())
-        a_ef, b_ef = float(df_a["eficiencia_w_bpm"].mean()), float(df_b["eficiencia_w_bpm"].mean())
-        a_cad, b_cad = float(df_a["cadencia_media_rpm"].mean()), float(df_b["cadencia_media_rpm"].mean())
+            if isinstance(b_dates, tuple) and len(b_dates) == 2:
+                d_b_ini, d_b_fim = b_dates
+            else:
+                d_b_ini = d_b_fim = b_dates if not isinstance(b_dates, tuple) else b_dates[0]
 
-        n1.metric("Potência Méd.", fmt_val(a_pot, " W", 0), fmt_delta(a_pot, b_pot, " W", 0))
-        n1.caption(f"Período B: {fmt_val(b_pot, ' W', 0)}")
+            df_a = df_base_mod[(df_base_mod["data"] >= d_a_ini) & (df_base_mod["data"] <= d_a_fim)]
+            df_b = df_base_mod[(df_base_mod["data"] >= d_b_ini) & (df_base_mod["data"] <= d_b_fim)]
 
-        n2.metric("FC Média", fmt_val(a_fc, " bpm", 0), fmt_delta(a_fc, b_fc, " bpm", 0))
-        n2.caption(f"Período B: {fmt_val(b_fc, ' bpm', 0)}")
+            st.caption(
+                f"Período A: {d_a_ini} a {d_a_fim} ({len(df_a)} treinos) · "
+                f"Período B: {d_b_ini} a {d_b_fim} ({len(df_b)} treinos)"
+            )
 
-        n3.metric("Eficiência (W/bpm)", fmt_val(a_ef, "", 2), fmt_delta(a_ef, b_ef, "", 2))
-        n3.caption(f"Período B: {fmt_val(b_ef, '', 2)}")
+            m1, m2, m3, m4 = st.columns(4)
+            a_km, b_km = float(df_a["distancia_km"].sum()), float(df_b["distancia_km"].sum())
+            a_h, b_h = float(df_a["duracao_h"].sum()), float(df_b["duracao_h"].sum())
+            a_el, b_el = float(df_a["elevacao_m"].sum()), float(df_b["elevacao_m"].sum())
+            a_cg, b_cg = float(df_a["carga_efetiva"].sum()), float(df_b["carga_efetiva"].sum())
 
-        n4.metric("Cadência Méd.", fmt_val(a_cad, " rpm", 0), fmt_delta(a_cad, b_cad, " rpm", 0))
-        n4.caption(f"Período B: {fmt_val(b_cad, ' rpm', 0)}")
+            m1.metric("Distância (A vs B)", f"{a_km:,.1f} km", fmt_delta(a_km, b_km, " km", 1))
+            m1.caption(f"Período B: {b_km:,.1f} km")
 
-    else:
-        if df_base_mod.empty:
-            st.info("Nenhum treino disponível para seleção.")
+            m2.metric("Tempo (A vs B)", f"{a_h:,.1f} h", fmt_delta(a_h, b_h, " h", 1))
+            m2.caption(f"Período B: {b_h:,.1f} h")
+
+            m3.metric("Altimetria (A vs B)", f"{a_el:,.0f} m", fmt_delta(a_el, b_el, " m", 0))
+            m3.caption(f"Período B: {b_el:,.0f} m")
+
+            m4.metric("Carga Total (A vs B)", f"{a_cg:,.0f}", fmt_delta(a_cg, b_cg, "", 0))
+            m4.caption(f"Período B: {b_cg:,.0f}")
+
+            n1, n2, n3, n4 = st.columns(4)
+            a_pot, b_pot = float(df_a["potencia_media_w"].mean()), float(df_b["potencia_media_w"].mean())
+            a_fc, b_fc = float(df_a["fc_media"].mean()), float(df_b["fc_media"].mean())
+            a_ef, b_ef = float(df_a["eficiencia_w_bpm"].mean()), float(df_b["eficiencia_w_bpm"].mean())
+            a_cad, b_cad = float(df_a["cadencia_media_rpm"].mean()), float(df_b["cadencia_media_rpm"].mean())
+
+            n1.metric("Potência Méd.", fmt_val(a_pot, " W", 0), fmt_delta(a_pot, b_pot, " W", 0))
+            n1.caption(f"Período B: {fmt_val(b_pot, ' W', 0)}")
+
+            n2.metric("FC Média", fmt_val(a_fc, " bpm", 0), fmt_delta(a_fc, b_fc, " bpm", 0))
+            n2.caption(f"Período B: {fmt_val(b_fc, ' bpm', 0)}")
+
+            n3.metric("Eficiência (W/bpm)", fmt_val(a_ef, "", 2), fmt_delta(a_ef, b_ef, "", 2))
+            n3.caption(f"Período B: {fmt_val(b_ef, '', 2)}")
+
+            n4.metric("Cadência Méd.", fmt_val(a_cad, " rpm", 0), fmt_delta(a_cad, b_cad, " rpm", 0))
+            n4.caption(f"Período B: {fmt_val(b_cad, ' rpm', 0)}")
+
         else:
             opcoes_idx = df_base_mod.index.tolist()
 
@@ -918,67 +1062,220 @@ with tab_comp:
 
 
 # ==============================================================================
-# ABA 5: CONSULTA & HISTÓRICO
+# ABA 5: SAÚDE & RECUPERAÇÃO (GARMIN FORERUNNER 965)
 # ==============================================================================
-with tab_query:
-    q1, q2, q3 = st.columns([2, 2, 2])
-    max_km_val = float(df_filt["distancia_km"].max()) if not df_filt.empty else 100.0
-    max_km_lim = max(10.0, float(np.ceil(max_km_val)))
+with tab_saude:
+    if df_garmin_saude.empty:
+        st.info("Nenhum dado encontrado na tabela `garmin_saude_diaria`.")
+    else:
+        if dias is not None:
+            data_ini_g = hoje_sp - pd.Timedelta(days=dias)
+            df_g_filt = df_garmin_saude[df_garmin_saude["data"] >= data_ini_g].copy()
+        else:
+            df_g_filt = df_garmin_saude.copy()
 
-    with q1:
-        min_km = st.number_input("Distância mínima (km)", min_value=0.0, max_value=max_km_lim, value=0.0, step=5.0)
-    with q2:
-        somente_potencia = st.checkbox("Apenas sessões com potência (W)", value=False)
-    with q3:
-        ordenar_por = st.selectbox(
-            "Ordenar por",
-            options=["Data (mais recente)", "Distância (maior)", "Elevação (maior)", "Potência Média (maior)"],
-            index=0,
+        valid_g = df_g_filt[
+            df_g_filt["sono_total_min"].notna() | df_g_filt["training_readiness_score"].notna()
+        ]
+        ref_g = valid_g.iloc[0] if not valid_g.empty else df_g_filt.iloc[0]
+
+        st.subheader(f"Leitura mais recente ({ref_g['data']})")
+        s1, s2, s3, s4, s5, s6 = st.columns(6)
+
+        tr_val = ref_g.get("training_readiness_score")
+        tr_lvl = ref_g.get("training_readiness_nivel")
+        s1.metric(
+            "Prontidão (Readiness)",
+            fmt_val(tr_val, "", 0),
+            str(tr_lvl) if pd.notna(tr_lvl) else None,
         )
 
-    df_q = df_filt[df_filt["distancia_km"] >= min_km].copy()
-    if somente_potencia:
-        df_q = df_q[df_q["potencia_media_w"].notna()]
+        sono_min_val = ref_g.get("sono_total_min")
+        sono_score_val = ref_g.get("sono_score")
+        s2.metric(
+            "Sono Última Noite",
+            fmt_val(sono_min_val, " min", 0),
+            f"Score: {fmt_val(sono_score_val, '', 0)}" if pd.notna(sono_score_val) else None,
+        )
+        if pd.notna(ref_g.get("sono_profundo_min")) or pd.notna(ref_g.get("sono_rem_min")):
+            s2.caption(
+                f"Profundo: {fmt_val(ref_g.get('sono_profundo_min'), 'm', 0)} · "
+                f"REM: {fmt_val(ref_g.get('sono_rem_min'), 'm', 0)}"
+            )
 
-    sort_map = {
-        "Data (mais recente)": ("data_hora_sp", False),
-        "Distância (maior)": ("distancia_km", False),
-        "Elevação (maior)": ("elevacao_m", False),
-        "Potência Média (maior)": ("potencia_media_w", False),
-    }
-    col_sort, asc = sort_map[ordenar_por]
-    df_q = df_q.sort_values(col_sort, ascending=asc, na_position="last")
+        hrv_val = ref_g.get("hrv_ultima_noite_ms")
+        hrv_st = ref_g.get("hrv_status")
+        s3.metric(
+            "HRV Última Noite",
+            fmt_val(hrv_val, " ms", 0),
+            str(hrv_st) if pd.notna(hrv_st) else None,
+        )
 
-    st.caption(f"{len(df_q)} sessões encontradas")
+        bb_max = ref_g.get("body_battery_max")
+        bb_min = ref_g.get("body_battery_min")
+        s4.metric(
+            "Body Battery",
+            f"{fmt_val(bb_max, '', 0)} / {fmt_val(bb_min, '', 0)}" if (pd.notna(bb_max) or pd.notna(bb_min)) else "—",
+            f"Estresse: {fmt_val(ref_g.get('estresse_medio'), '', 0)}" if pd.notna(ref_g.get("estresse_medio")) else None,
+        )
 
-    cols_q = [
-        "data_hora_sp",
-        "modalidade",
-        "nome_atividade",
-        "distancia_km",
-        "duracao_h",
-        "vel_media_kmh",
-        "elevacao_m",
-        "potencia_media_w",
-        "potencia_np_w",
-        "fc_media",
-        "fc_max",
-        "cadencia_media_rpm",
-        "eficiencia_w_bpm",
-        "carga_efetiva",
-    ]
-    tabela_q = df_q[cols_q].copy()
-    tabela_q["data_hora_sp"] = tabela_q["data_hora_sp"].dt.strftime("%Y-%m-%d %H:%M")
-    tabela_q["distancia_km"] = tabela_q["distancia_km"].round(2)
-    tabela_q["duracao_h"] = tabela_q["duracao_h"].round(2)
-    tabela_q["elevacao_m"] = tabela_q["elevacao_m"].round(0)
+        s5.metric("FC Repouso", fmt_val(ref_g.get("fc_repouso_bpm"), " bpm", 0))
+        s6.metric("Passos", fmt_val(ref_g.get("passos"), "", 0), f"{ref_g.get('distancia_dia_km', 0):.1f} km")
 
-    st.dataframe(tabela_q, use_container_width=True, hide_index=True, height=380)
+        st.subheader("Médias do período selecionado")
+        m_g1, m_g2, m_g3, m_g4, m_g5 = st.columns(5)
+        m_g1.metric("Sono Médio", fmt_val(df_g_filt["sono_total_min"].mean(), " min", 0))
+        m_g2.metric("HRV Médio", fmt_val(df_g_filt["hrv_ultima_noite_ms"].mean(), " ms", 1))
+        m_g3.metric("Readiness Médio", fmt_val(df_g_filt["training_readiness_score"].mean(), "", 0))
+        m_g4.metric("FC Repouso Méd.", fmt_val(df_g_filt["fc_repouso_bpm"].mean(), " bpm", 1))
 
-    csv_bytes = tabela_q.to_csv(index=False).encode("utf-8")
-    st.download_button(
-        label="Baixar consulta em CSV",
-        data=csv_bytes,
-        file_name="treinos_consulta.csv",
-        mime="text/csv",
-    )
+        vo2_valid = df_g_filt["vo2max_ciclismo"].dropna()
+        peso_valid = df_g_filt["peso_kg"].dropna()
+        extra_txt = f"Peso: {peso_valid.iloc[0]:.1f} kg" if not peso_valid.empty else "Sem peso registrado"
+        m_g5.metric(
+            "VO2 Máx Bike",
+            f"{vo2_valid.iloc[0]:.1f}" if not vo2_valid.empty else "—",
+            extra_txt,
+        )
+
+        st.subheader("Histórico diário de saúde e recuperação")
+        cols_saude_tab = [
+            "data",
+            "training_readiness_score",
+            "training_readiness_nivel",
+            "sono_total_min",
+            "sono_profundo_min",
+            "sono_rem_min",
+            "sono_score",
+            "hrv_ultima_noite_ms",
+            "hrv_status",
+            "body_battery_max",
+            "body_battery_min",
+            "estresse_medio",
+            "fc_repouso_bpm",
+            "passos",
+            "vo2max_ciclismo",
+        ]
+        tab_s = df_g_filt[cols_saude_tab].copy().rename(
+            columns={
+                "data": "Data",
+                "training_readiness_score": "Readiness",
+                "training_readiness_nivel": "Nível",
+                "sono_total_min": "Sono (min)",
+                "sono_profundo_min": "Profundo (m)",
+                "sono_rem_min": "REM (m)",
+                "sono_score": "Score Sono",
+                "hrv_ultima_noite_ms": "HRV (ms)",
+                "hrv_status": "Status HRV",
+                "body_battery_max": "BB Máx",
+                "body_battery_min": "BB Mín",
+                "estresse_medio": "Estresse",
+                "fc_repouso_bpm": "FC Rep.",
+                "passos": "Passos",
+                "vo2max_ciclismo": "VO2 Bike",
+            }
+        )
+        st.dataframe(tab_s, use_container_width=True, hide_index=True, height=300)
+
+        if not df_garmin_ativ.empty:
+            st.subheader("Métricas avançadas das atividades no Garmin")
+            tab_ga = df_garmin_ativ[
+                [
+                    "data_hora_sp",
+                    "modalidade",
+                    "nome_atividade",
+                    "distancia_km",
+                    "potencia_media_w",
+                    "fc_media",
+                    "training_load_garmin",
+                    "aerobic_training_effect",
+                    "anaerobic_training_effect",
+                    "tempo_recuperacao_horas",
+                ]
+            ].copy()
+            tab_ga["data_hora_sp"] = tab_ga["data_hora_sp"].dt.strftime("%d/%m/%Y %H:%M")
+            tab_ga = tab_ga.rename(
+                columns={
+                    "data_hora_sp": "Data",
+                    "modalidade": "Modalidade",
+                    "nome_atividade": "Atividade",
+                    "distancia_km": "Dist. (km)",
+                    "potencia_media_w": "Pot. (W)",
+                    "fc_media": "FC (bpm)",
+                    "training_load_garmin": "Load Garmin",
+                    "aerobic_training_effect": "TE Aeróbico",
+                    "anaerobic_training_effect": "TE Anaeróbico",
+                    "tempo_recuperacao_horas": "Recup. (h)",
+                }
+            )
+            st.dataframe(tab_ga.head(20), use_container_width=True, hide_index=True, height=240)
+
+
+# ==============================================================================
+# ABA 6: CONSULTA & HISTÓRICO
+# ==============================================================================
+with tab_query:
+    if df_filt.empty:
+        st.info("Nenhuma sessão encontrada no filtro atual.")
+    else:
+        q1, q2, q3 = st.columns([2, 2, 2])
+        max_km_val = float(df_filt["distancia_km"].max()) if not df_filt.empty else 100.0
+        max_km_lim = max(10.0, float(np.ceil(max_km_val)))
+
+        with q1:
+            min_km = st.number_input("Distância mínima (km)", min_value=0.0, max_value=max_km_lim, value=0.0, step=5.0)
+        with q2:
+            somente_potencia = st.checkbox("Apenas sessões com potência (W)", value=False)
+        with q3:
+            ordenar_por = st.selectbox(
+                "Ordenar por",
+                options=["Data (mais recente)", "Distância (maior)", "Elevação (maior)", "Potência Média (maior)"],
+                index=0,
+            )
+
+        df_q = df_filt[df_filt["distancia_km"] >= min_km].copy()
+        if somente_potencia:
+            df_q = df_q[df_q["potencia_media_w"].notna()]
+
+        sort_map = {
+            "Data (mais recente)": ("data_hora_sp", False),
+            "Distância (maior)": ("distancia_km", False),
+            "Elevação (maior)": ("elevacao_m", False),
+            "Potência Média (maior)": ("potencia_media_w", False),
+        }
+        col_sort, asc = sort_map[ordenar_por]
+        df_q = df_q.sort_values(col_sort, ascending=asc, na_position="last")
+
+        st.caption(f"{len(df_q)} sessões encontradas")
+
+        cols_q = [
+            "data_hora_sp",
+            "modalidade",
+            "nome_atividade",
+            "distancia_km",
+            "duracao_h",
+            "vel_media_kmh",
+            "elevacao_m",
+            "potencia_media_w",
+            "potencia_np_w",
+            "fc_media",
+            "fc_max",
+            "cadencia_media_rpm",
+            "eficiencia_w_bpm",
+            "carga_efetiva",
+        ]
+        tabela_q = df_q[cols_q].copy()
+        tabela_q["data_hora_sp"] = tabela_q["data_hora_sp"].dt.strftime("%Y-%m-%d %H:%M")
+        tabela_q["distancia_km"] = tabela_q["distancia_km"].round(2)
+        tabela_q["duracao_h"] = tabela_q["duracao_h"].round(2)
+        tabela_q["elevacao_m"] = tabela_q["elevacao_m"].round(0)
+
+        st.dataframe(tabela_q, use_container_width=True, hide_index=True, height=380)
+
+        csv_bytes = tabela_q.to_csv(index=False).encode("utf-8")
+        st.download_button(
+            label="Baixar consulta em CSV",
+            data=csv_bytes,
+            file_name="treinos_consulta.csv",
+            mime="text/csv",
+        )
